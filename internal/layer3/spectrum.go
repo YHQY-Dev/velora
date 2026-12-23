@@ -78,6 +78,7 @@ type entry struct {
 type lookup struct {
 	tree
 	prefix [512]entry
+	direct [2048]pairCode
 	suffix []entry
 }
 
@@ -161,6 +162,9 @@ func init() {
 	}
 	for i := range pairs {
 		pairs[i].build()
+		if i > 0 && len(pairs[i].tree) > 0 {
+			pairs[i].compile(i >= 16)
+		}
 	}
 	quad.build()
 	buildQuads()
@@ -268,14 +272,7 @@ func (p *part) unpack(b *cursor, x *[576]float64) bool {
 	if b.bad {
 		return false
 	}
-	for ; i <= 572 && b.pos < b.end; i += 4 {
-		q := &quads[p.quad][b.peek()>>22]
-		if b.pos+q.bits > b.end {
-			break
-		}
-		b.pos += q.bits
-		*(*[4]float64)(x[i:]) = q.v
-	}
+	i = decodeQuads(b, p.quad, x, i)
 	p.lines = i
 	if p.block == 2 {
 		p.lines = 576
@@ -298,8 +295,19 @@ func (p *part) decode(b *cursor, l *bands, reuse int, sf *factors, out *[576]flo
 	}
 	for i := 0; i < long && l.long[i] < p.lines; i++ {
 		gain := gainTable[402+p.gain-p.scale*(sf.long[i]+p.pre*pre[i])]
-		for j := l.long[i]; j < l.long[i+1]; j++ {
-			out[j] = gain * x[j]
+		lo, hi := l.long[i], l.long[i+1]
+		src, dst := x[lo:hi], out[lo:hi]
+		// Long-band boundaries are even at every supported rate.
+		for len(src) >= 4 {
+			dst[0] = src[0] * gain
+			dst[1] = src[1] * gain
+			dst[2] = src[2] * gain
+			dst[3] = src[3] * gain
+			src, dst = src[4:], dst[4:]
+		}
+		if len(src) == 2 {
+			dst[0] = src[0] * gain
+			dst[1] = src[1] * gain
 		}
 	}
 	for i := start; i < 13; i++ {

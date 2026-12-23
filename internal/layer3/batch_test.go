@@ -26,6 +26,37 @@ func TestPack(t *testing.T) {
 	}
 }
 
+func TestQuadRuns(t *testing.T) {
+	r := rand.New(rand.NewSource(43))
+	for table := range quads {
+		for n := 0; n < 3000; n++ {
+			var data [128]byte
+			r.Read(data[:])
+			if n%7 == 0 {
+				for i := range data {
+					data[i] = 255
+				}
+			}
+			a := cursor{data: data[:], pos: n % 8, end: 8 + r.Intn(1017)}
+			b := a
+			var got, want [576]float64
+			i := 2 * r.Intn(289)
+			end := decodeQuads(&a, table, &got, i)
+			for ; i <= 572 && b.pos < b.end; i += 4 {
+				q := quads[table][b.peek()>>22]
+				if b.pos+q.bits > b.end {
+					break
+				}
+				b.pos += q.bits
+				copy(want[i:], q.v[:])
+			}
+			if got != want || a.pos != b.pos || end != i {
+				t.Fatalf("table %d trial %d", table, n)
+			}
+		}
+	}
+}
+
 func TestQuadSigns(t *testing.T) {
 	for table := range quads {
 		for i, q := range quads[table] {

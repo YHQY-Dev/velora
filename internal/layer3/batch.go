@@ -1,6 +1,56 @@
 package layer3
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+)
+
+// A direct entry includes the signs; zero length denotes a long or escape code.
+type pairCode struct{ n, a, b, pad uint8 }
+
+func (t *lookup) compile(extended bool) {
+	for i := range t.direct {
+		b := cursor{data: []byte{byte(i >> 3), byte(i << 5)}, end: 11}
+		v := t.tree.read(&b)
+		a, c := v>>4, v&15
+		if extended && (a == 15 || c == 15) {
+			continue
+		}
+		if a != 0 {
+			a = 2*a + b.take(1)
+		}
+		if c != 0 {
+			c = 2*c + b.take(1)
+		}
+		if !b.bad {
+			t.direct[i] = pairCode{n: uint8(b.pos), a: uint8(a), b: uint8(c)}
+		}
+	}
+}
+
+// Table A codes a zero quartet with one bit. Skip consecutive zeros in
+// one operation; the untouched spectral buffer is zero-initialized.
+func decodeQuads(b *cursor, table int, x *[576]float64, i int) int {
+	pos := b.pos
+	lut := &quads[table]
+	for i <= 536 && pos+10 <= b.end && pos/8+4 <= len(b.data) {
+		word := binary.BigEndian.Uint32(b.data[pos/8:]) << uint(pos&7)
+		d := quadRun[table][word>>22]
+		pos += int(d.n)
+		i += int(d.zeros)
+		*(*[4]float64)(x[i:]) = lut[d.idx].v
+		i += 4
+	}
+	b.pos = pos
+	for ; i <= 572 && b.pos < b.end; i += 4 {
+		q := &lut[b.peek()>>22]
+		if b.pos+q.bits > b.end {
+			break
+		}
+		b.pos += q.bits
+		*(*[4]float64)(x[i:]) = q.v
+	}
+	return i
+}
 
 // Each count1 code and its sign bits fit in ten bits. Store the signed
 // quadruple so that no intermediate sample escapes a truncated part.
@@ -10,6 +60,13 @@ type quartet struct {
 }
 
 var quads [2][1024]quartet
+
+type run struct {
+	idx      uint16
+	n, zeros uint8
+}
+
+var quadRun [2][1024]run
 
 func buildQuads() {
 	for table := range quads {
@@ -29,6 +86,22 @@ func buildQuads() {
 			}
 			q.bits = b.pos
 		}
+		for i, q := range quads[table] {
+			d := run{idx: uint16(i), n: uint8(q.bits)}
+			if table == 0 {
+				for d.n < 10 && q.bits == 1 {
+					j := (i << d.n) & 1023
+					q = quads[table][j]
+					if int(d.n)+q.bits > 10 {
+						break
+					}
+					d.idx = uint16(j)
+					d.n += uint8(q.bits)
+					d.zeros += 4
+				}
+			}
+			quadRun[table][i] = d
+		}
 	}
 }
 
@@ -39,6 +112,19 @@ func (t *lookup) batch(b *cursor, w int, x []float64) {
 	pos := b.pos
 	for len(x) > 0 && b.end-pos >= 21 && pos/8+4 <= len(b.data) {
 		word := binary.BigEndian.Uint32(b.data[pos/8:]) << uint(pos&7)
+		if d := t.direct[word>>21]; d.n != 0 {
+			pos += int(d.n)
+			x[0], x[1] = signedPower[d.a], signedPower[d.b]
+			x = x[2:]
+			if len(x) > 0 && b.end-pos >= 11 {
+				if next := t.direct[(word<<d.n)>>21]; next.n != 0 {
+					x[0], x[1] = signedPower[next.a], signedPower[next.b]
+					x = x[2:]
+					pos += int(next.n)
+				}
+			}
+			continue
+		}
 		e := t.prefix[word>>23]
 		if e.extra != 0 {
 			e = t.suffix[int(e.value)+int((word<<9)>>(32-e.extra))]
