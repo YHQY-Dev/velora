@@ -55,6 +55,8 @@ jobs:
         working-directory: candidate/benchmarks/audio
         run: |
           mkdir -p ../../../results/peers
+          METRICS=../../../results/default go test -run '^TestMetrics$' -count=1
+          METRICS=../../../results/purego go test -tags purego -run '^TestMetrics$' -count=1
           go test -v -cpu=1 -bench=Audio -benchtime=150ms -count=3 | tee ../../../results/peers/audio.txt
           ffmpeg -v error -f lavfi -i 'aevalsrc=0.2*sin(t*3240)+0.1*sin(t*t*310)|0.4*sin(t*2115)' -t 30 -c:a flac -sample_fmt s16 "$RUNNER_TEMP/test.flac"
           cd ../flac

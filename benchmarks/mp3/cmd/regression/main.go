@@ -98,6 +98,6 @@ func main() {
 		}
 	}
 	if fail {
-		log.Fatal("MP3 regression or invalid comparison")
+		log.Fatal("audio regression or invalid comparison")
 	}
 }
