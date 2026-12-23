@@ -1,0 +1,5 @@
+//go:build !amd64 || purego
+
+package mdct
+
+func window(w, overlap, left, right, out *float64, n int, scale float64) { panic("unreachable") }

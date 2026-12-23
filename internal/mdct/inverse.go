@@ -105,6 +105,10 @@ func (p *Plan) Inverse(in, out []float64) {
 	if p.phase != nil {
 		p.combine(span)
 	}
+	if vectorFinish && accelerated && m%4 == 0 && len(out) >= 2*n {
+		finish(&w[0], &p.twist[0], &out[0], m)
+		return
+	}
 	// Place the negated, reversed DCT in the middle, then reflect its ends.
 	for i, x := range w {
 		v := x * p.twist[i]

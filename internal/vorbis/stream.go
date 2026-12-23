@@ -202,6 +202,10 @@ func (d *Decoder) decode(p ogg.Packet) error {
 			}
 		}
 		lw, rw := d.win[left], d.win[right]
+		if d.Channels == 2 && n == d.prev && len(lw) == n && len(rw) == n {
+			mdct.Overlap(w, d.previous[c], lw, rw, d.curve[c][:n], 1)
+			continue
+		}
 		start := (n - len(lw)) / 2
 		end := (n - len(rw)) / 2
 		for i := 0; i < start; i++ {
