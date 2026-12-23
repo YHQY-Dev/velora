@@ -33,6 +33,17 @@ jobs:
           go-version: stable
           cache: false
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Reference vectors and all-format benchmarks
+        working-directory: candidate
+        shell: bash
+        env:
+          VELORA_VECTORS: ${{ runner.temp }}/vectors
+        run: |
+          bash benchmarks/vectors.sh "$VELORA_VECTORS"
+          mkdir -p ../results
+          go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 . | tee ../results/matrix.txt
+          go test -tags purego -run '^(TestCELLAR|TestCodecMatrix)$' -count=1 .
+          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^WavPack$' -count=1 .
       - name: Native and scalar checks
         working-directory: candidate
         run: |
