@@ -1,0 +1,117 @@
+package aac
+
+import (
+	"encoding/binary"
+	"errors"
+	"math"
+)
+
+var ErrInvalid = errors.New("velora: malformed AAC access unit")
+var ErrUnsupported = errors.New("velora: unsupported AAC configuration")
+
+type Decoder struct {
+	rate, count int
+	seed        uint32
+	ch          [2]channel
+	filter      [2]*Filter
+}
+
+func New(rate, channels int) (*Decoder, error) {
+	if channels < 1 || channels > 2 {
+		return nil, ErrUnsupported
+	}
+	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
+	for i := 0; i < channels; i++ {
+		d.filter[i] = NewFilter()
+	}
+	return d, nil
+}
+func (d *Decoder) Decode(data, dst []byte) error {
+	b := bits{data: data}
+	at := 0
+	for !b.bad {
+		kind := b.read(3)
+		switch kind {
+		case 7:
+			if at != d.count || len(dst) < 2048*at {
+				return ErrInvalid
+			}
+			var pcm [1024]float64
+			for j := 0; j < at; j++ {
+				c := &d.ch[j]
+				c.predict()
+				d.filter[j].Render(&c.spec, c.seq, c.shape, &pcm)
+				for i, x := range pcm {
+					x = math.RoundToEven(x)
+					if x > 32767 {
+						x = 32767
+					} else if x < -32768 {
+						x = -32768
+					}
+					binary.LittleEndian.PutUint16(dst[2*(i*at+j):], uint16(int16(x)))
+				}
+			}
+			return nil
+		case 6:
+			n := b.read(4)
+			if n == 15 {
+				n += b.read(8) - 1
+			}
+			b.skip(8 * n)
+		case 4:
+			b.skip(4)
+			align := b.read(1)
+			n := b.read(8)
+			if n == 255 {
+				n += b.read(8)
+			}
+			if align == 1 {
+				b.skip(-b.pos & 7)
+			}
+			b.skip(8 * n)
+		case 0, 1, 3:
+			n := 1
+			if kind == 1 {
+				n = 2
+			}
+			if at+n > d.count {
+				return ErrInvalid
+			}
+			b.skip(4)
+			var common *layout
+			var ms mask
+			if n == 2 && b.read(1) != 0 {
+				var l layout
+				l.parse(&b, d.rate)
+				if b.bad {
+					return ErrInvalid
+				}
+				common = &l
+				mode := b.read(2)
+				if mode == 3 {
+					return ErrInvalid
+				}
+				for g := 0; g < l.groups; g++ {
+					for k := 0; k < l.max; k++ {
+						ms[g][k] = mode == 2 || mode == 1 && b.read(1) == 1
+					}
+				}
+			}
+			for j := at; j < at+n; j++ {
+				c := &d.ch[j]
+				c.parse(&b, d.rate, common)
+				if b.bad {
+					return ErrInvalid
+				}
+				c.reconstruct(&d.seed)
+			}
+			if common != nil {
+				stereo(&d.ch[0], &d.ch[1], &ms)
+			}
+			at += n
+		default:
+			return ErrUnsupported
+		}
+	}
+	return ErrInvalid
+}
