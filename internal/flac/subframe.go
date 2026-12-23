@@ -88,6 +88,29 @@ func (b *bitReader) predict(out []int64, width, kind int) error {
 	if err := b.residuals(out, order); err != nil {
 		return err
 	}
+	return restore(out, coeff[:order], uint(shift), width)
+}
+
+func restoreScalar(out, coeff []int64, shift uint, width int) error {
+	order := len(coeff)
+	if order <= 4 {
+		var c [4]int64
+		copy(c[:], coeff)
+		var a, b, d, e int64
+		for _, v := range out[:order] {
+			a, b, d, e = v, a, b, d
+		}
+		limit := int64(1) << (width - 1)
+		for i := order; i < len(out); i++ {
+			v := out[i] + ((a*c[0] + b*c[1] + d*c[2] + e*c[3]) >> shift)
+			if uint64(v+limit) >= uint64(limit*2) {
+				return ErrInvalid
+			}
+			out[i] = v
+			a, b, d, e = v, a, b, d
+		}
+		return nil
+	}
 	for i := order; i < len(out); i++ {
 		var sum int64
 		j := 0

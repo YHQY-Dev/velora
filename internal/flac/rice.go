@@ -21,18 +21,29 @@ func (b *bitReader) rice(out []int64, k int) error {
 				skip = used & 7
 				word = binary.BigEndian.Uint64(data[used>>3:]) << skip
 			}
-			zeros := bits.LeadingZeros64(word)
-			width := zeros + 1 + k
-			if width+skip > 64 {
+			// Consume multiple complete codes before loading the next word.
+			// Never commit a partial unary prefix across a refill.
+			available := 64 - skip
+			start := used
+			for len(out) > 0 && available > k {
+				zeros := bits.LeadingZeros64(word)
+				width := zeros + 1 + k
+				if width > available {
+					break
+				}
+				u := uint64(zeros)<<k | (word>>uint(64-width))&mask
+				if u >= 0xffffffff {
+					return ErrInvalid
+				}
+				out[0] = int64(u>>1) ^ -int64(u&1)
+				out = out[1:]
+				used += width
+				available -= width
+				word <<= uint(width)
+			}
+			if used == start {
 				break
 			}
-			u := uint64(zeros)<<k | (word>>(64-width))&mask
-			if u >= 0xffffffff {
-				return ErrInvalid
-			}
-			out[0] = int64(u>>1) ^ -int64(u&1)
-			out = out[1:]
-			used += width
 		}
 		n := (used + 7) >> 3
 		b.left = n*8 - used
