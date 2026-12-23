@@ -1,0 +1,213 @@
+package metadata
+
+import (
+	"bytes"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+)
+
+func syncSize(b []byte) int {
+	n := 0
+	for _, x := range b[:4] {
+		if x >= 128 {
+			return -1
+		}
+		n = n*128 + int(x)
+	}
+	return n
+}
+func latin(b []byte) string {
+	var s strings.Builder
+	for _, v := range b {
+		s.WriteRune(rune(v))
+	}
+	return s.String()
+}
+func (r *reader) v1(p []byte) {
+	r.set("TITLE", latin(p[3:33]))
+	r.set("ARTIST", latin(p[33:63]))
+	r.set("ALBUM", latin(p[63:93]))
+	r.set("DATE", latin(p[93:97]))
+	end := 127
+	if p[125] == 0 && p[126] != 0 {
+		end = 125
+		r.set("TRACK", strconv.Itoa(int(p[126])))
+	}
+	r.set("COMMENT", latin(p[97:end]))
+}
+func unstuff(b []byte) []byte {
+	n := 0
+	for i := 0; i < len(b); i++ {
+		b[n] = b[i]
+		n++
+		if b[i] == 255 && i+1 < len(b) && b[i+1] == 0 {
+			i++
+		}
+	}
+	return b[:n]
+}
+func (r *reader) id3(h, b []byte) error {
+	v, flags := h[3], h[5]
+	if v < 2 || v > 4 || v == 2 && flags&64 != 0 {
+		return ErrUnsupported
+	}
+	if v < 4 && flags&128 != 0 {
+		b = unstuff(b)
+	}
+	if flags&64 != 0 {
+		if len(b) < 4 {
+			return ErrInvalid
+		}
+		n := int64(be.Uint32(b)) + 4
+		if v == 4 {
+			n = int64(syncSize(b))
+		}
+		if n < 4 || n > int64(len(b)) {
+			return ErrInvalid
+		}
+		b = b[n:]
+	}
+	for len(b) > 0 && b[0] != 0 {
+		r.items--
+		if r.items < 0 {
+			return ErrLimit
+		}
+		var id string
+		var size int64
+		var mode byte
+		if v == 2 {
+			if len(b) < 6 {
+				return ErrInvalid
+			}
+			id = string(b[:3])
+			size = int64(be.Uint32(b[2:]) & 0xffffff)
+			b = b[6:]
+		} else {
+			if len(b) < 10 {
+				return ErrInvalid
+			}
+			id = string(b[:4])
+			size = int64(be.Uint32(b[4:]))
+			if v == 4 {
+				size = int64(syncSize(b[4:]))
+			}
+			mode = b[9]
+			b = b[10:]
+		}
+		if size < 0 || size > int64(len(b)) {
+			return ErrInvalid
+		}
+		p := b[:size]
+		b = b[size:]
+		if v == 3 && mode&0xe0 != 0 || v == 4 && mode&0x4c != 0 {
+			continue
+		}
+		if v == 4 {
+			if mode&2 != 0 || flags&128 != 0 {
+				p = unstuff(p)
+			}
+			if mode&1 != 0 {
+				if len(p) < 4 {
+					return ErrInvalid
+				}
+				p = p[4:]
+			}
+		}
+		if len(p) > 0 {
+			if e := r.frame(id, p[0], p[1:]); e != nil {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
+var fields = map[string]string{"TIT2": "TITLE", "TT2": "TITLE", "TPE1": "ARTIST", "TP1": "ARTIST", "TPE2": "ALBUMARTIST", "TP2": "ALBUMARTIST", "TALB": "ALBUM", "TAL": "ALBUM", "TRCK": "TRACK", "TRK": "TRACK", "TPOS": "DISC", "TPA": "DISC", "TYER": "DATE", "TYE": "DATE", "TDRC": "DATE", "TCON": "GENRE", "TCO": "GENRE"}
+
+func splitText(enc byte, b []byte) ([]byte, []byte) {
+	if enc == 1 || enc == 2 {
+		for i := 0; i+1 < len(b); i += 2 {
+			if b[i] == 0 && b[i+1] == 0 {
+				return b[:i], b[i+2:]
+			}
+		}
+	} else if i := bytes.IndexByte(b, 0); i >= 0 {
+		return b[:i], b[i+1:]
+	}
+	return b, nil
+}
+func text(enc byte, b []byte) string {
+	b, _ = splitText(enc, b)
+	switch enc {
+	case 0:
+		return latin(b)
+	case 3:
+		return string(b)
+	case 1, 2:
+		little := enc == 1
+		if len(b) >= 2 {
+			switch be.Uint16(b) {
+			case 0xfeff:
+				little = false
+				b = b[2:]
+			case 0xfffe:
+				little = true
+				b = b[2:]
+			}
+		}
+		u := make([]uint16, len(b)/2)
+		for i := range u {
+			if little {
+				u[i] = le.Uint16(b[2*i:])
+			} else {
+				u[i] = be.Uint16(b[2*i:])
+			}
+		}
+		return string(utf16.Decode(u))
+	}
+	return ""
+}
+func (r *reader) frame(id string, enc byte, b []byte) error {
+	if key := fields[id]; key != "" {
+		r.set(key, text(enc, b))
+		return nil
+	}
+	switch id {
+	case "APIC", "PIC":
+		var mime []byte
+		if id == "PIC" {
+			if len(b) < 4 {
+				return ErrInvalid
+			}
+			mime, b = b[:3], b[3:]
+			switch string(mime) {
+			case "PNG":
+				mime = []byte("image/png")
+			case "JPG":
+				mime = []byte("image/jpeg")
+			}
+		} else {
+			mime, b = splitText(0, b)
+		}
+		if len(b) == 0 {
+			return ErrInvalid
+		}
+		_, data := splitText(enc, b[1:])
+		r.picture(string(mime), data, b[0] == 3)
+	case "USLT", "ULT", "COMM", "COM":
+		if len(b) < 3 {
+			return ErrInvalid
+		}
+		_, value := splitText(enc, b[3:])
+		key := "COMMENT"
+		if id[0] == 'U' {
+			key = "LYRICS"
+		}
+		r.set(key, text(enc, value))
+	case "TXXX", "TXX":
+		key, value := splitText(enc, b)
+		r.set(text(enc, key), text(enc, value))
+	}
+	return nil
+}
