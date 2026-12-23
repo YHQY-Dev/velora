@@ -79,7 +79,7 @@ jobs:
         if: env.BASE != '0000000000000000000000000000000000000000'
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/mp3
       - name: Compare FLAC throughput and allocations
-        if: ${{ !cancelled() && env.BASE != '0000000000000000000000000000000000000000' }}
+        if: ${{ !cancelled() && hashFiles('baseline/internal/flac/stream.go') != '' }}
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/flac FLAC
       - name: Compare Vorbis when the baseline supports it
         if: ${{ !cancelled() && hashFiles('baseline/internal/vorbis/stream.go') != '' }}

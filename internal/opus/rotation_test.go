@@ -1,6 +1,9 @@
 package opus
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestAdjacentRotations(t *testing.T) {
 	for n := 1; n <= 176; n++ {
@@ -19,7 +22,9 @@ func TestAdjacentRotations(t *testing.T) {
 		}
 		rotate(got, 1, c, s)
 		for i := range got {
-			if got[i] != want[i] {
+			// ARM64 may contract different products in the two loops. Bound
+			// cancellation error relative to the largest input, not the output.
+			if !(math.Abs(got[i]-want[i]) <= 64*0x1p-52*float64(n*n+17)) {
 				t.Fatalf("length %d at %d: %g != %g", n, i, got[i], want[i])
 			}
 		}
