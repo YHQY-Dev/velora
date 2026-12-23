@@ -21,3 +21,9 @@ The generated 24-bit WAVE exposed a real gap: FFmpeg writes WAVEFORMATEXTENSIBLE
 ## P23 — comparison before API review
 
 Re-run isolated peer benchmarks and quantify differences in PCM representation, initialization, throughput and memory. Check long uninterrupted input separately from repeated playback. Use these results to decide which output and seeking contracts need discussion before implementing public changes.
+
+`FFMPEG=ffmpeg LONG_STREAM=1 go test -count=1 -run '^TestLongStream$' -timeout 15m -v .` generated separate 900 s stereo files at 48 kHz. All seven paths passed nine non-monotonic seeks to eight PCM probes, including after index thinning. WAVE, FLAC, MP3, Vorbis, Opus and M4A returned 43,200,000 frames. ADTS returned 43,201,536 (no edit list). This checks positioning against the first pass, not independent conformance. See [peer results](../benchmarks/audio/README.md#p23-synthetic-comparison).
+
+## P24 — AAC before the API review
+
+AAC remains slower than its peer. CPU samples point to vectors, escape handling and repeated gain exponentiation. Preserve the checked tree as oracle; test every prefix and bit offset plus truncated escapes. Re-run paired AAC timings before deciding whether to keep the change. Then review output representation and error contracts before adding new entry points.

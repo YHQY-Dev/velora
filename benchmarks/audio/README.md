@@ -26,6 +26,21 @@ PACE=10 METRICS=/tmp/velora/rt go test -count=1 -timeout=20m -run '^TestMetrics$
 - `peak_error` and SNR compare with FFmpeg. No finite SNR is reported for a perfect match. For Opus the main reference requests float output before S16 saturation; `native_s16` retains the earlier integer-path comparison. [Why the distinction matters](../../docs/performance.md#why-opus-reference-output-matters).
 - CI records default and purego reports on Linux amd64/arm64 and enforces synthetic allocation budgets and PCM checks. The existing paired benchmarks gate speed and allocation changes; scheduler-sensitive latency and process metrics are diagnostic. Peer and CLI timings remain separate because output types and process boundaries differ.
 
+## P23 synthetic comparison
+
+[Raw runs](results/p23.txt) on Windows/amd64, i5-14600K, Go 1.27.0, FFmpeg 9.0.2 at `95e6107`. Median of three `-cpu=1 -benchtime=200ms` runs. Times are **Velora / peer**, milliseconds for the complete 30 s stream, microseconds for open plus first read. `B/op` counts cumulative allocations for the full decode.
+
+| Format | Peer | Full ms | First µs | B/op | allocs/op |
+|---|---|---:|---:|---:|---:|
+| WAVE | — | 0.174 | 0.25 | 192 | 4 |
+| FLAC | tphakala | 9.67 / 18.53 | — | 25,012 / 89,688 | 7 / 20 |
+| MP3 | gen2brain | 7.52 / 11.11 | 15.4 / 18.0 | 41,072 / 10,042,944 | 4 / 41,419 |
+| Vorbis | oggvorbis | 16.98 / 41.03 | 446 / 694 | 373,272 / 1,499,898 | 49 / 9,638 |
+| AAC | gen2brain | 16.98 / 11.24 | 21.3 / 41.1 | 127,296 / 238,760 | 13 / 55 |
+| Opus | pion | 74.99 / 92.02 | 98.2 / 121.8 | 115,976 / 310,328 | 15 / 23 |
+
+FLAC uses `BenchmarkDecode` from the FLAC module (direct open, 1024-sample blocks); mewkiz took 69.42 ms. The other rows use `BenchmarkAudio`. MP3, Vorbis and AAC peers output float32 instead of S16. Pion uses our demuxer and does not copy trimmed PCM. First reads may produce different amounts. These measurements compare workloads, not bit-equivalent output. `Seek50` in the logs can hit a checkpoint directly; use the [random seek distribution](results/p20.md) for latency.
+
 ## Windows/amd64, Core i5-14600K, Go 1.27.0, FFmpeg 9.0.2
 
 Medians of three runs. `Full` includes detection, open and reading to EOF on a non-seekable memory reader with reusable output space. `First` includes open and the first nonempty read (not a fixed number of samples). `Seek50` uses an already decoded seekable input, repeatedly seeks to the midpoint and reads one stereo frame, checked against linear PCM. This is not cold random access. These P13 results predate the [bounded AAC and Ogg checkpoints](../../docs/performance.md); that version replayed from the beginning. Allocations are cumulative Go heap allocations, not peak memory.

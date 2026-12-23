@@ -1,0 +1,82 @@
+package velora_test
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"testing"
+
+	"github.com/YHQY-Dev/velora"
+)
+
+// TestLongStream uses a generated seekable file and its uninterrupted
+// first pass as the positioning oracle. Keep only small PCM probes, not 15 minutes of PCM.
+func TestLongStream(t *testing.T) {
+	ff := os.Getenv("FFMPEG")
+	if os.Getenv("LONG_STREAM") != "1" || ff == "" {
+		t.Skip("set LONG_STREAM=1 and FFMPEG")
+	}
+	for _, tc := range []struct{ name, codec, format string }{{"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := t.TempDir() + "/long." + tc.format
+			cmd := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(t*t*130+400*t)|0.25*sin(1043*t):s=48000:d=900", "-c:a", tc.codec, "-f", tc.format, path)
+			if out, e := cmd.CombinedOutput(); e != nil {
+				t.Fatal(e, string(out))
+			}
+			f, e := os.Open(path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer f.Close()
+			d, e := velora.Open(f)
+			if e != nil {
+				t.Fatal(e)
+			}
+			s, ok := d.(velora.SeekableDecoder)
+			if !ok {
+				t.Fatal("missing seek")
+			}
+			format := d.Format()
+			width := int64(format.Channels * format.BitsPerSample / 8)
+			const rate = 48000
+			if format.SampleRate != rate || width == 0 {
+				t.Fatal(format)
+			}
+			var offsets []int64
+			var probes [][]byte
+			var pos int64
+			for _, frame := range []int64{0, rate*2 + 1, rate*63 - 1, rate*129 + 13, rate*311 + 122, rate * 450, rate*721 + 99, rate*899 - 123} {
+				at := frame * width
+				if _, e := io.CopyN(io.Discard, d, at-pos); e != nil {
+					t.Fatal(frame, e)
+				}
+				p := make([]byte, 16381)
+				if _, e := io.ReadFull(d, p); e != nil {
+					t.Fatal(frame, e)
+				}
+				probes = append(probes, p)
+				offsets = append(offsets, frame)
+				pos = at + int64(len(p))
+			}
+			n, e := io.Copy(io.Discard, d)
+			if e != nil {
+				t.Fatal(e)
+			}
+			pos += n
+			if pos%width != 0 || pos/width < rate*899 || pos/width > rate*901 {
+				t.Fatal("bad total", pos, width)
+			}
+			for _, i := range []int{7, 0, 5, 3, 6, 1, 4, 2, 7} {
+				if e := s.SeekFrame(offsets[i]); e != nil {
+					t.Fatal(offsets[i], e)
+				}
+				got := make([]byte, len(probes[i]))
+				if _, e := io.ReadFull(s, got); e != nil || !bytes.Equal(got, probes[i]) {
+					t.Fatal("seek mismatch", offsets[i], e)
+				}
+			}
+			t.Logf("%d frames, %d probes", pos/width, len(probes))
+		})
+	}
+}

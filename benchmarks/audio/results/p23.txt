@@ -1,0 +1,98 @@
+goos: windows
+goarch: amd64
+pkg: github.com/YHQY-Dev/velora/benchmarks/audio
+cpu: Intel(R) Core(TM) i5-14600K
+BenchmarkAudio/WAVE/Velora/Full         	    1366	    177152 ns/op	     192 B/op	       4 allocs/op
+BenchmarkAudio/WAVE/Velora/Full         	    1394	    171713 ns/op	     192 B/op	       4 allocs/op
+BenchmarkAudio/WAVE/Velora/Full         	    1404	    173742 ns/op	     192 B/op	       4 allocs/op
+BenchmarkAudio/WAVE/Velora/First        	  999915	       250.0 ns/op	     192 B/op	       4 allocs/op
+BenchmarkAudio/WAVE/Velora/First        	 1000000	       257.3 ns/op	     192 B/op	       4 allocs/op
+BenchmarkAudio/WAVE/Velora/First        	 1000000	       254.0 ns/op	     192 B/op	       4 allocs/op
+BenchmarkAudio/WAVE/Velora/Seek50       	22271300	        10.72 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/WAVE/Velora/Seek50       	19565802	        11.09 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/WAVE/Velora/Seek50       	21103724	        11.63 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/FLAC/Velora/Full         	      24	   9609954 ns/op	   25061 B/op	       8 allocs/op
+BenchmarkAudio/FLAC/Velora/Full         	      24	   9692796 ns/op	   25061 B/op	       8 allocs/op
+BenchmarkAudio/FLAC/Velora/Full         	      24	   9643679 ns/op	   25061 B/op	       8 allocs/op
+BenchmarkAudio/FLAC/Velora/First        	   26478	      8935 ns/op	   25056 B/op	       8 allocs/op
+BenchmarkAudio/FLAC/Velora/First        	   26779	      9062 ns/op	   25056 B/op	       8 allocs/op
+BenchmarkAudio/FLAC/Velora/First        	   26878	      9062 ns/op	   25056 B/op	       8 allocs/op
+BenchmarkAudio/FLAC/Velora/Seek50       	    5932	     40347 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/FLAC/Velora/Seek50       	    6118	     41098 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/FLAC/Velora/Seek50       	    6030	     40068 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/MP3/Velora/Full          	      32	   7418672 ns/op	   41072 B/op	       4 allocs/op
+BenchmarkAudio/MP3/Velora/Full          	      27	   7515811 ns/op	   41072 B/op	       4 allocs/op
+BenchmarkAudio/MP3/Velora/Full          	      30	   7777277 ns/op	   41072 B/op	       4 allocs/op
+BenchmarkAudio/MP3/gen2brain/Full       	      20	  11112015 ns/op	10042944 B/op	   41419 allocs/op
+BenchmarkAudio/MP3/gen2brain/Full       	      21	  11100219 ns/op	10042944 B/op	   41419 allocs/op
+BenchmarkAudio/MP3/gen2brain/Full       	      21	  11877195 ns/op	10042943 B/op	   41419 allocs/op
+BenchmarkAudio/MP3/Velora/First         	   15339	     17370 ns/op	   41072 B/op	       4 allocs/op
+BenchmarkAudio/MP3/Velora/First         	   15654	     15401 ns/op	   41072 B/op	       4 allocs/op
+BenchmarkAudio/MP3/Velora/First         	   15240	     15408 ns/op	   41072 B/op	       4 allocs/op
+BenchmarkAudio/MP3/gen2brain/First      	   13496	     18049 ns/op	   90376 B/op	      44 allocs/op
+BenchmarkAudio/MP3/gen2brain/First      	   13453	     17896 ns/op	   90376 B/op	      44 allocs/op
+BenchmarkAudio/MP3/gen2brain/First      	   12860	     18114 ns/op	   90376 B/op	      44 allocs/op
+BenchmarkAudio/MP3/Velora/Seek50        	     794	    298141 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/MP3/Velora/Seek50        	     816	    304334 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/MP3/Velora/Seek50        	     817	    296850 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/Vorbis/Velora/Full       	      14	  15914586 ns/op	  373272 B/op	      49 allocs/op
+BenchmarkAudio/Vorbis/Velora/Full       	      14	  16979479 ns/op	  373272 B/op	      49 allocs/op
+BenchmarkAudio/Vorbis/Velora/Full       	      14	  17419721 ns/op	  373272 B/op	      49 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/Full    	       6	  41027017 ns/op	 1499898 B/op	    9638 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/Full    	       6	  44239017 ns/op	 1499896 B/op	    9638 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/Full    	       6	  36691500 ns/op	 1499896 B/op	    9638 allocs/op
+BenchmarkAudio/Vorbis/Velora/First      	     534	    455575 ns/op	  373272 B/op	      49 allocs/op
+BenchmarkAudio/Vorbis/Velora/First      	     544	    446058 ns/op	  373272 B/op	      49 allocs/op
+BenchmarkAudio/Vorbis/Velora/First      	     547	    443005 ns/op	  373272 B/op	      49 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/First   	     349	    728525 ns/op	  453080 B/op	     218 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/First   	     342	    686344 ns/op	  453080 B/op	     218 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/First   	     350	    694079 ns/op	  453080 B/op	     218 allocs/op
+BenchmarkAudio/Vorbis/Velora/Seek50     	     643	    381027 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/Vorbis/Velora/Seek50     	     639	    381594 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/Vorbis/Velora/Seek50     	     607	    384695 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/AAC/Velora/Full          	      14	  17026000 ns/op	  127296 B/op	      13 allocs/op
+BenchmarkAudio/AAC/Velora/Full          	      12	  16841825 ns/op	  127296 B/op	      13 allocs/op
+BenchmarkAudio/AAC/Velora/Full          	      12	  16981775 ns/op	  127296 B/op	      13 allocs/op
+BenchmarkAudio/AAC/gen2brain/Full       	      20	  11278900 ns/op	  238760 B/op	      55 allocs/op
+BenchmarkAudio/AAC/gen2brain/Full       	      21	  11240924 ns/op	  238760 B/op	      55 allocs/op
+BenchmarkAudio/AAC/gen2brain/Full       	      21	  11200567 ns/op	  238760 B/op	      55 allocs/op
+BenchmarkAudio/AAC/Velora/First         	   10776	     21371 ns/op	  127296 B/op	      13 allocs/op
+BenchmarkAudio/AAC/Velora/First         	   10000	     20712 ns/op	  127296 B/op	      13 allocs/op
+BenchmarkAudio/AAC/Velora/First         	   10000	     21294 ns/op	  127296 B/op	      13 allocs/op
+BenchmarkAudio/AAC/gen2brain/First      	    6021	     39554 ns/op	  161032 B/op	      45 allocs/op
+BenchmarkAudio/AAC/gen2brain/First      	    6686	     45112 ns/op	  161032 B/op	      45 allocs/op
+BenchmarkAudio/AAC/gen2brain/First      	    6390	     41136 ns/op	  161032 B/op	      45 allocs/op
+BenchmarkAudio/AAC/Velora/Seek50        	     547	    436020 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/AAC/Velora/Seek50        	     583	    422893 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/AAC/Velora/Seek50        	     574	    396841 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/Opus/Velora/Full         	       3	  74973633 ns/op	  115976 B/op	      15 allocs/op
+BenchmarkAudio/Opus/Velora/Full         	       3	  75104900 ns/op	  115976 B/op	      15 allocs/op
+BenchmarkAudio/Opus/Velora/Full         	       3	  74993933 ns/op	  115976 B/op	      15 allocs/op
+BenchmarkAudio/Opus/pion/Full           	       3	  92023033 ns/op	  310328 B/op	      23 allocs/op
+BenchmarkAudio/Opus/pion/Full           	       3	  97903600 ns/op	  310328 B/op	      23 allocs/op
+BenchmarkAudio/Opus/pion/Full           	       3	  90127467 ns/op	  310328 B/op	      23 allocs/op
+BenchmarkAudio/Opus/Velora/First        	    2131	     98211 ns/op	  115976 B/op	      15 allocs/op
+BenchmarkAudio/Opus/Velora/First        	    2532	     99135 ns/op	  115976 B/op	      15 allocs/op
+BenchmarkAudio/Opus/Velora/First        	    2521	     96987 ns/op	  115976 B/op	      15 allocs/op
+BenchmarkAudio/Opus/pion/First          	    2012	    119263 ns/op	  310328 B/op	      23 allocs/op
+BenchmarkAudio/Opus/pion/First          	    2100	    121759 ns/op	  310328 B/op	      23 allocs/op
+BenchmarkAudio/Opus/pion/First          	    1968	    123622 ns/op	  310328 B/op	      23 allocs/op
+BenchmarkAudio/Opus/Velora/Seek50       	    2124	    100972 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/Opus/Velora/Seek50       	    2371	     96492 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAudio/Opus/Velora/Seek50       	    2553	     96842 ns/op	      24 B/op	       1 allocs/op
+PASS
+PCM bytes=5292000 sha256=a9bf56d3cd2643f78378fb8f3fbe6f0f008082d1e94be527aa33470d6504d174
+goos: windows
+goarch: amd64
+pkg: github.com/YHQY-Dev/velora/benchmarks/flac
+cpu: Intel(R) Core(TM) i5-14600K
+BenchmarkDecode/Velora         	      24	   9598400 ns/op	 551.34 MB/s	   25008 B/op	       7 allocs/op
+BenchmarkDecode/Velora         	      24	   9673600 ns/op	 547.06 MB/s	   25012 B/op	       7 allocs/op
+BenchmarkDecode/Velora         	      25	   9727388 ns/op	 544.03 MB/s	   25008 B/op	       7 allocs/op
+BenchmarkDecode/tphakala       	      12	  18228033 ns/op	 290.32 MB/s	   89688 B/op	      20 allocs/op
+BenchmarkDecode/tphakala       	      12	  18600983 ns/op	 284.50 MB/s	   89688 B/op	      20 allocs/op
+BenchmarkDecode/tphakala       	      12	  18527575 ns/op	 285.63 MB/s	   89688 B/op	      20 allocs/op
+BenchmarkDecode/mewkiz         	       3	  69418700 ns/op	  76.23 MB/s	11624269 B/op	   27031 allocs/op
+BenchmarkDecode/mewkiz         	       3	  71455500 ns/op	  74.06 MB/s	11624258 B/op	   27031 allocs/op
+BenchmarkDecode/mewkiz         	       3	  68240000 ns/op	  77.55 MB/s	11624242 B/op	   27031 allocs/op
+PASS
