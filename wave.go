@@ -1,0 +1,102 @@
+package velora
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+)
+
+var (
+	ErrInvalidWAVE     = errors.New("velora: invalid WAVE structure")
+	ErrUnsupportedWAVE = errors.New("velora: unsupported WAVE encoding")
+)
+
+// WAVEReader streams the first data chunk without reading its padding or
+// trailing metadata. The caller owns the underlying reader.
+type WAVEReader struct {
+	format PCMFormat
+	data   io.LimitedReader
+}
+
+func (r *WAVEReader) Format() PCMFormat { return r.format }
+
+// Read returns raw PCM bytes. A short source ends with io.ErrUnexpectedEOF.
+func (r *WAVEReader) Read(p []byte) (int, error) {
+	n, err := r.data.Read(p)
+	if err == io.EOF && r.data.N > 0 {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+// OpenWAVE accepts RIFF/WAVE streams with 8, 16, 24 or 32-bit integer PCM.
+// It does not seek, resample or mix channels.
+func OpenWAVE(src io.Reader) (*WAVEReader, error) {
+	var header [12]byte
+	if err := readHeader(src, header[:]); err != nil {
+		return nil, err
+	}
+	le := binary.LittleEndian
+	remaining := int64(le.Uint32(header[4:])) - 4 // exclude the WAVE form type
+	if string(header[:4]) != "RIFF" || string(header[8:]) != "WAVE" || remaining < 0 {
+		return nil, ErrInvalidWAVE
+	}
+	var format PCMFormat
+	for remaining >= 8 {
+		if err := readHeader(src, header[:8]); err != nil {
+			return nil, err
+		}
+		remaining -= 8
+		size := int64(le.Uint32(header[4:]))
+		padded := size + (size & 1)
+		if padded > remaining {
+			return nil, ErrInvalidWAVE
+		}
+		remaining -= padded
+		switch string(header[:4]) {
+		case "fmt ":
+			if format.Channels != 0 || size < 16 {
+				return nil, ErrInvalidWAVE
+			}
+			var fields [16]byte
+			if err := readHeader(src, fields[:]); err != nil {
+				return nil, err
+			}
+			var err error
+			format, err = parsePCM(fields)
+			if err != nil {
+				return nil, err
+			}
+			padded -= 16
+		case "data":
+			if format.Channels == 0 || size%int64(format.Channels*format.BitsPerSample/8) != 0 {
+				return nil, ErrInvalidWAVE
+			}
+			return &WAVEReader{format: format, data: io.LimitedReader{R: src, N: size}}, nil
+		}
+		if padded > 0 {
+			if _, err := io.CopyN(io.Discard, src, padded); err != nil {
+				if err == io.EOF {
+					err = io.ErrUnexpectedEOF
+				}
+				return nil, err
+			}
+		}
+	}
+	return nil, ErrInvalidWAVE
+}
+
+func parsePCM(fields [16]byte) (PCMFormat, error) {
+	le := binary.LittleEndian
+	bits := int(le.Uint16(fields[14:]))
+	if le.Uint16(fields[:]) != 1 || (bits != 8 && bits != 16 && bits != 24 && bits != 32) {
+		return PCMFormat{}, ErrUnsupportedWAVE
+	}
+	channels := int(le.Uint16(fields[2:]))
+	rate := uint64(le.Uint32(fields[4:]))
+	width := uint64(channels * bits / 8)
+	if channels == 0 || rate == 0 || int(rate) <= 0 || width != uint64(le.Uint16(fields[12:])) || rate*width != uint64(le.Uint32(fields[8:])) {
+		return PCMFormat{}, ErrInvalidWAVE
+	}
+	return PCMFormat{SampleRate: int(rate), Channels: channels, BitsPerSample: bits}, nil
+}
