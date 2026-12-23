@@ -1,7 +1,10 @@
-// Package layer3 implements the MPEG-1 Layer III decoding pipeline.
+// Package layer3 implements MPEG Layer III decoding.
 package layer3
 
-import "math"
+import (
+	"encoding/binary"
+	"math"
+)
 
 type cursor struct {
 	data     []byte
@@ -14,12 +17,24 @@ func (b *cursor) take(n int) int {
 		b.bad = true
 		return 0
 	}
-	v := 0
-	for ; n > 0; n-- {
-		v = v*2 + int(b.data[b.pos>>3]>>(7-b.pos%8)&1)
-		b.pos++
+	if n == 0 {
+		return 0
 	}
-	return v
+	v := b.peek()
+	b.pos += n
+	return int(v >> uint(32-n))
+}
+func (b *cursor) peek() uint32 {
+	i := b.pos >> 3
+	s := uint(b.pos & 7)
+	if i+4 <= len(b.data) {
+		return binary.BigEndian.Uint32(b.data[i:]) << s
+	}
+	var v uint32
+	for j := i; j < len(b.data); j++ {
+		v |= uint32(b.data[j]) << uint(24-8*(j-i))
+	}
+	return v << s
 }
 
 // A node stores two branches. Negative branches are complemented symbols.
@@ -54,8 +69,70 @@ func (t tree) read(b *cursor) int {
 	return ^p
 }
 
-var pairs [25]tree
-var quad tree
+// Resolve nine bits at once. Longer codes share a secondary table per
+// prefix, sized to the deepest leaf, not the global 19-bit maximum.
+type entry struct {
+	value       uint16
+	bits, extra uint8
+}
+type lookup struct {
+	tree
+	prefix [512]entry
+	suffix []entry
+}
+
+func (t tree) depth(p int) int {
+	if p < 0 {
+		return 0
+	}
+	a, b := t.depth(t[p][0]), t.depth(t[p][1])
+	if a > b {
+		return 1 + a
+	}
+	return 1 + b
+}
+func (t *lookup) build() {
+	if len(t.tree) == 0 {
+		return
+	}
+	for i := range t.prefix {
+		p, n := 0, 0
+		for n < 9 && p >= 0 {
+			p = t.tree[p][i>>(8-n)&1]
+			n++
+		}
+		if p < 0 {
+			t.prefix[i] = entry{value: uint16(^p), bits: uint8(n)}
+			continue
+		}
+		width := t.tree.depth(p)
+		t.prefix[i] = entry{value: uint16(len(t.suffix)), extra: uint8(width)}
+		for j := 0; j < 1<<width; j++ {
+			q, k := p, 0
+			for q >= 0 {
+				q = t.tree[q][j>>(width-k-1)&1]
+				k++
+			}
+			t.suffix = append(t.suffix, entry{value: uint16(^q), bits: uint8(9 + k)})
+		}
+	}
+}
+func (t *lookup) read(b *cursor) int {
+	bits := b.peek()
+	e := t.prefix[bits>>23]
+	if e.extra != 0 {
+		idx := (bits << 9) >> (32 - e.extra)
+		e = t.suffix[int(e.value)+int(idx)]
+	}
+	if b.pos+int(e.bits) > b.end {
+		return t.tree.read(b)
+	}
+	b.pos += int(e.bits)
+	return int(e.value)
+}
+
+var pairs [25]lookup
+var quad lookup
 var power [8207]float64
 
 func init() {
@@ -74,6 +151,10 @@ func init() {
 		}
 		quad.add(code, len(c), v)
 	}
+	for i := range pairs {
+		pairs[i].build()
+	}
+	quad.build()
 	for i := range power {
 		power[i] = math.Pow(float64(i), 4.0/3)
 	}
