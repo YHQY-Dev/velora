@@ -1,0 +1,157 @@
+// Package ogg reassembles a single logical stream (RFC 3533).
+package ogg
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+)
+
+var ErrInvalid = errors.New("velora: invalid Ogg stream")
+var ErrUnsupported = errors.New("velora: unsupported Ogg stream")
+
+// Granule is -1 unless this is the final complete packet in its page.
+// Data remains valid until the next call to Next.
+type Packet struct {
+	Data    []byte
+	Granule int64
+	EOS     bool
+}
+
+type Reader struct {
+	err                 error
+	src                 io.Reader
+	serial, sequence    uint32
+	started, eos        bool
+	granule             int64
+	segments            [255]byte
+	body                []byte
+	packet              []byte
+	at, size, pos, last int
+}
+
+func New(src io.Reader) *Reader { return &Reader{src: src} }
+
+var table = func() (t [256]uint32) {
+	for i := range t {
+		v := uint32(i) << 24
+		for j := 0; j < 8; j++ {
+			if v>>31 != 0 {
+				v = v<<1 ^ 0x04c11db7
+			} else {
+				v <<= 1
+			}
+		}
+		t[i] = v
+	}
+	return
+}()
+
+func checksum(v uint32, p []byte) uint32 {
+	for _, b := range p {
+		v = v<<8 ^ table[byte(v>>24)^b]
+	}
+	return v
+}
+func (r *Reader) full(p []byte) error {
+	_, err := io.ReadFull(r.src, p)
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+func (r *Reader) page() error {
+	var h [27]byte
+	if err := r.full(h[:]); err != nil {
+		return err
+	}
+	le := binary.LittleEndian
+	flags := h[5]
+	serial, seq := le.Uint32(h[14:]), le.Uint32(h[18:])
+	if string(h[:4]) != "OggS" || h[4] != 0 || flags&^7 != 0 {
+		return ErrInvalid
+	}
+	if r.started && serial != r.serial {
+		return ErrUnsupported
+	}
+	if (flags&2 != 0) == r.started || seq != r.sequence || (flags&1 != 0) != (len(r.packet) != 0) {
+		return ErrInvalid
+	}
+	r.size = int(h[26])
+	lace := r.segments[:r.size]
+	if err := r.full(lace); err != nil {
+		return err
+	}
+	total := 0
+	r.last = -1
+	for i, l := range lace {
+		total += int(l)
+		if l < 255 {
+			r.last = i
+		}
+	}
+	if cap(r.body) < total {
+		r.body = make([]byte, total)
+	}
+	r.body = r.body[:total]
+	if err := r.full(r.body); err != nil {
+		return err
+	}
+	want := le.Uint32(h[22:])
+	le.PutUint32(h[22:], 0)
+	if checksum(checksum(checksum(0, h[:]), lace), r.body) != want {
+		return ErrInvalid
+	}
+	r.eos = flags&4 != 0
+	r.granule = int64(le.Uint64(h[6:]))
+	if r.eos && (r.size > 0 && r.last != r.size-1 || r.size == 0 && len(r.packet) > 0) {
+		return ErrInvalid
+	}
+	r.serial = serial
+	r.started = true
+	r.sequence++
+	r.at = 0
+	r.pos = 0
+	return nil
+}
+
+// Next returns the next complete packet. A failed page cannot be resumed:
+// its segment table and body may have been only partially read.
+func (r *Reader) Next() (Packet, error) {
+	if r.err != nil {
+		return Packet{}, r.err
+	}
+	p, err := r.next()
+	r.err = err
+	return p, err
+}
+
+func (r *Reader) next() (Packet, error) {
+	r.packet = r.packet[:0]
+	for {
+		if r.at == r.size {
+			if r.eos {
+				return Packet{}, io.EOF
+			}
+			if err := r.page(); err != nil {
+				return Packet{}, err
+			}
+			continue
+		}
+		n := int(r.segments[r.at])
+		r.at++
+		if len(r.packet)+n > 16<<20 {
+			return Packet{}, ErrUnsupported
+		}
+		r.packet = append(r.packet, r.body[r.pos:r.pos+n]...)
+		r.pos += n
+		if n < 255 {
+			p := Packet{Data: r.packet, Granule: -1}
+			if r.at-1 == r.last {
+				p.Granule = r.granule
+				p.EOS = r.eos
+			}
+			return p, nil
+		}
+	}
+}
