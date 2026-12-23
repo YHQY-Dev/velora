@@ -1,0 +1,355 @@
+package packets
+
+import (
+	"encoding/binary"
+	"io"
+)
+
+var be = binary.BigEndian
+
+type box struct {
+	kind       string
+	start, end int64
+}
+
+// scan does not read media payloads or allocate based on untrusted box sizes.
+func scan(src io.ReaderAt, parent box, visit func(box) error) error {
+	var h [16]byte
+	for pos := parent.start; pos < parent.end; {
+		left := parent.end - pos
+		if left < 8 {
+			return ErrInvalid
+		}
+		if _, e := src.ReadAt(h[:8], pos); e != nil {
+			return e
+		}
+		n, header := int64(be.Uint32(h[:])), int64(8)
+		switch n {
+		case 0:
+			n = left
+		case 1:
+			if left < 16 {
+				return ErrInvalid
+			}
+			if _, e := src.ReadAt(h[8:], pos+8); e != nil {
+				return e
+			}
+			n = int64(be.Uint64(h[8:]))
+			header = 16
+		}
+		if n < header || n > left {
+			return ErrInvalid
+		}
+		if err := visit(box{string(h[4:8]), pos + header, pos + n}); err != nil {
+			return err
+		}
+		pos += n
+	}
+	return nil
+}
+func payload(src io.ReaderAt, b box) ([]byte, error) {
+	if b.end-b.start > 16<<20 {
+		return nil, ErrUnsupported
+	}
+	p := make([]byte, int(b.end-b.start))
+	_, e := src.ReadAt(p, b.start)
+	return p, e
+}
+func descriptor(p []byte, tag byte) []byte {
+	if len(p) < 2 || p[0] != tag {
+		return nil
+	}
+	n := 0
+	for i := 1; i <= 4 && i < len(p); i++ {
+		n = n<<7 | int(p[i]&127)
+		if p[i]&128 == 0 {
+			if n > len(p)-i-1 {
+				return nil
+			}
+			return p[i+1 : i+1+n]
+		}
+	}
+	return nil
+}
+func (a *AAC) description(src io.ReaderAt, b box) error {
+	if b.end-b.start < 44 {
+		return ErrInvalid
+	}
+	var h [44]byte
+	if _, e := src.ReadAt(h[:], b.start); e != nil {
+		return e
+	}
+	if be.Uint32(h[4:]) != 1 || string(h[12:16]) != "mp4a" || be.Uint16(h[24:]) != 0 {
+		return ErrUnsupported
+	}
+	n := int64(be.Uint32(h[8:]))
+	if n != b.end-b.start-8 {
+		return ErrInvalid
+	}
+	b.start += 44
+	return scan(src, b, func(child box) error {
+		if child.kind != "esds" {
+			return nil
+		}
+		p, e := payload(src, child)
+		if e != nil {
+			return e
+		}
+		if len(p) < 4 {
+			return ErrInvalid
+		}
+		es := descriptor(p[4:], 3)
+		if len(es) < 3 {
+			return ErrInvalid
+		}
+		if es[2]&0xe0 != 0 {
+			return ErrUnsupported
+		}
+		cfg := descriptor(es[3:], 4)
+		if len(cfg) < 13 || cfg[0] != 0x40 {
+			return ErrUnsupported
+		}
+		asc := descriptor(cfg[13:], 5)
+		if len(asc) < 2 {
+			return ErrInvalid
+		}
+		v := be.Uint16(asc)
+		if v&7 != 0 {
+			return ErrUnsupported
+		}
+		return a.config(int(v>>11), int(v>>7&15), int(v>>3&15))
+	})
+}
+func (a *AAC) index(src io.ReaderAt, stbl box, media []box) error {
+	var sizes, groups, offsets []byte
+	stride := 4
+	err := scan(src, stbl, func(b box) error {
+		var e error
+		switch b.kind {
+		case "stsd":
+			return a.description(src, b)
+		case "stsz":
+			sizes, e = payload(src, b)
+		case "stsc":
+			groups, e = payload(src, b)
+		case "co64", "stco":
+			if b.kind == "co64" {
+				stride = 8
+			}
+			offsets, e = payload(src, b)
+		}
+		return e
+	})
+	if err != nil {
+		return err
+	}
+	if a.SampleRate == 0 {
+		return ErrUnsupported
+	}
+	if len(sizes) < 12 || len(groups) < 20 || len(offsets) < 8 {
+		return ErrInvalid
+	}
+	fixed, count := int(be.Uint32(sizes[4:])), int(be.Uint32(sizes[8:]))
+	sizes = sizes[12:]
+	if count < 1 || count > 1<<20 || fixed == 0 && count != len(sizes)/4 {
+		return ErrInvalid
+	}
+	if uint64(be.Uint32(groups[4:]))*12 != uint64(len(groups)-8) || uint64(be.Uint32(offsets[4:]))*uint64(stride) != uint64(len(offsets)-8) {
+		return ErrInvalid
+	}
+	groups = groups[8:]
+	offsets = offsets[8:]
+	if be.Uint32(groups) != 1 {
+		return ErrInvalid
+	}
+	a.units = make([]unit, 0, count)
+	for chunk := 1; len(offsets) > 0; chunk++ {
+		if len(groups) > 12 && int(be.Uint32(groups[12:])) == chunk {
+			groups = groups[12:]
+		}
+		if len(groups) > 12 && int(be.Uint32(groups[12:])) <= chunk {
+			return ErrInvalid
+		}
+		per := int(be.Uint32(groups[4:]))
+		if per <= 0 || per > count-len(a.units) || be.Uint32(groups[8:]) != 1 {
+			return ErrInvalid
+		}
+		pos := int64(be.Uint32(offsets))
+		if stride == 8 {
+			pos = int64(be.Uint64(offsets))
+		}
+		offsets = offsets[stride:]
+		limit := int64(0)
+		for _, m := range media {
+			if pos >= m.start && pos < m.end {
+				limit = m.end
+				break
+			}
+		}
+		if limit == 0 {
+			return ErrInvalid
+		}
+		for i := 0; i < per; i++ {
+			n := fixed
+			if n == 0 {
+				n = int(be.Uint32(sizes))
+				sizes = sizes[4:]
+			}
+			if n <= 0 || n > 1<<20 || int64(n) > limit-pos {
+				return ErrInvalid
+			}
+			a.units = append(a.units, unit{pos, n})
+			pos += int64(n)
+		}
+	}
+	if len(groups) != 12 || len(a.units) != count {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// OpenM4A opens a non-fragmented, single-track MP4 file. Offsets are relative
+// to the beginning of src; size is the complete file length in bytes.
+func OpenM4A(src io.ReaderAt, size int64) (*AAC, error) {
+	var media []box
+	var movie box
+	if size < 8 {
+		return nil, ErrInvalid
+	}
+	err := scan(src, box{end: size}, func(b box) error {
+		switch b.kind {
+		case "mdat":
+			if len(media) >= 64 {
+				return ErrUnsupported
+			}
+			media = append(media, b)
+		case "moov":
+			if movie.end != 0 {
+				return ErrInvalid
+			}
+			movie = b
+		case "moof":
+			return ErrUnsupported
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(media) == 0 || movie.end == 0 {
+		return nil, ErrInvalid
+	}
+	var edit, mvhd, mdhd box
+	parent := movie
+	for _, kind := range []string{"trak", "mdia", "minf", "stbl"} {
+		var child box
+		err := scan(src, parent, func(b box) error {
+			switch b.kind {
+			case "edts":
+				return scan(src, b, func(e box) error {
+					if e.kind == "elst" {
+						edit = e
+					}
+					return nil
+				})
+			case "mvhd":
+				mvhd = b
+			case "mdhd":
+				mdhd = b
+			}
+			if b.kind == kind {
+				if child.end != 0 {
+					return ErrUnsupported
+				}
+				child = b
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if child.end == 0 {
+			return nil, ErrInvalid
+		}
+		parent = child
+	}
+	a := &AAC{file: src}
+	if err := a.index(src, parent, media); err != nil {
+		return nil, err
+	}
+	if edit.end != 0 {
+		if err := a.timeline(src, edit, mvhd, mdhd); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
+}
+
+func timescale(src io.ReaderAt, b box) (int64, error) {
+	var p [24]byte
+	if b.end-b.start < 24 {
+		return 0, ErrInvalid
+	}
+	if _, err := src.ReadAt(p[:], b.start); err != nil {
+		return 0, err
+	}
+	if p[0] > 1 {
+		return 0, ErrUnsupported
+	}
+	scale := be.Uint32(p[12+8*int(p[0]):])
+	if scale == 0 {
+		return 0, ErrInvalid
+	}
+	return int64(scale), nil
+}
+func (a *AAC) timeline(src io.ReaderAt, edit, movie, media box) error {
+	if edit.end-edit.start > 28 {
+		return ErrUnsupported
+	}
+	p, err := payload(src, edit)
+	if err != nil {
+		return err
+	}
+	if len(p) < 20 {
+		return ErrInvalid
+	}
+	if be.Uint32(p[4:]) != 1 || p[0] > 1 {
+		return ErrUnsupported
+	}
+	duration, start := int64(be.Uint32(p[8:])), int64(int32(be.Uint32(p[12:])))
+	pos := 16
+	if p[0] == 1 {
+		if len(p) < 28 {
+			return ErrInvalid
+		}
+		duration, start = int64(be.Uint64(p[8:])), int64(be.Uint64(p[16:]))
+		pos = 24
+	}
+	if start < 0 || duration <= 0 || be.Uint32(p[pos:]) != 65536 {
+		return ErrUnsupported
+	}
+	scale, err := timescale(src, movie)
+	if err != nil {
+		return err
+	}
+	rate, err := timescale(src, media)
+	if err != nil {
+		return err
+	}
+	if rate != int64(a.SampleRate) {
+		return ErrUnsupported
+	}
+	total := int64(len(a.units)) * 1024
+	if start >= total || duration > (1<<62)/rate {
+		return ErrInvalid
+	}
+	length := (duration*rate + scale/2) / scale
+	if length > total-start {
+		length = total - start
+	}
+	if length == 0 {
+		return ErrInvalid
+	}
+	a.Priming, a.Frames = start, length
+	return nil
+}
