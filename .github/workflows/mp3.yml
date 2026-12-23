@@ -42,6 +42,7 @@ jobs:
           go test ./...
           go test -tags purego ./...
           go test ./internal/layer3 -run '^$' -fuzz '^FuzzFrame$' -fuzztime=20s -parallel=2
+          go test ./internal/layer3 -run '^$' -fuzz '^FuzzPairBatch$' -fuzztime=20s -parallel=2
       - name: FFmpeg PCM, float output and seeks
         working-directory: candidate/benchmarks/mp3
         run: go test ./... -count=1
