@@ -1,0 +1,10 @@
+# Local build and profiling output
+/bin/
+*.test
+*.test.exe
+*.prof
+/coverage.out
+*.log
+
+# Private recordings and local experiments
+/local/
