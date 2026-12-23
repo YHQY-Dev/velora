@@ -15,3 +15,9 @@ The new mixed-radix operations apply only to CELT, not AAC or Vorbis. Carry adja
 ## P22 — streaming and reliability
 
 Exercise short reads, EOF delivered with data, non-seekable input, truncation, tiny output buffers and concurrent independent decoders. Compare bytes with the uninterrupted path, including at page boundaries. Recheck long-stream behavior and error propagation before adding more surface area.
+
+The generated 24-bit WAVE exposed a real gap: FFmpeg writes WAVEFORMATEXTENSIBLE. Accept the PCM GUID, validate extension length, valid bits and speaker count, and preserve container width. All six generated streams passed one-byte input and 16 concurrent independent readers, with the last read returning data and EOF together. CI now runs these under the race detector; local Windows lacks GCC. Prefix cuts are termination checks, not a requirement to reject all shorter streams.
+
+## P23 — comparison before API review
+
+Re-run isolated peer benchmarks and quantify differences in PCM representation, initialization, throughput and memory. Check long uninterrupted input separately from repeated playback. Use these results to decide which output and seeking contracts need discussion before implementing public changes.
