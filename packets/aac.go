@@ -94,6 +94,18 @@ func (a *AAC) resize(n int) {
 	}
 }
 
+// Checkpoint saves the next access unit position without retaining packet
+// buffers. Apply the result to the same stream after restoring the ADTS
+// source position. M4A needs no external seek. Before the first Next on
+// ADTS, the first packet is preloaded and no checkpoint is available.
+func (a *AAC) Checkpoint() func() {
+	if a.pending {
+		return nil
+	}
+	units := a.units
+	return func() { a.units = units; a.pending = false }
+}
+
 // Next returns one raw AAC access unit without transport headers.
 func (a *AAC) Next() ([]byte, error) {
 	if a.file != nil {

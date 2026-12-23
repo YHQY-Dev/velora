@@ -60,6 +60,22 @@ func seekOrigin(src io.Reader) (io.ReadSeeker, int64) {
 	return s, pos
 }
 
+// Unlike io.MultiReader, retain the underlying stream after EOF: an
+// indexed decoder can resume at an earlier packet after the caller seeks.
+type signatureReader struct {
+	prefix []byte
+	tail   io.Reader
+}
+
+func (r *signatureReader) Read(p []byte) (int, error) {
+	if len(r.prefix) == 0 {
+		return r.tail.Read(p)
+	}
+	n := copy(p, r.prefix)
+	r.prefix = r.prefix[n:]
+	return n, nil
+}
+
 // Open detects FLAC, RIFF/WAVE, MP3, ADTS or Ogg. M4A requires random access.
 func Open(src io.Reader) (Decoder, error) {
 	var magic [4]byte
@@ -70,7 +86,7 @@ func Open(src io.Reader) (Decoder, error) {
 	switch string(magic[:]) {
 	case "OggS":
 		s, pos := seekOrigin(src)
-		return openOgg(input, s, pos-4)
+		return openOgg(&signatureReader{magic[:], src}, s, pos-4)
 	case "RIFF":
 		return openWAVE(input, src)
 	case "fLaC":
@@ -78,7 +94,7 @@ func Open(src io.Reader) (Decoder, error) {
 	default:
 		if magic[0] == 255 && magic[1]&0xf6 == 0xf0 {
 			s, pos := seekOrigin(src)
-			return openADTS(input, s, pos-4)
+			return openADTS(&signatureReader{magic[:], src}, s, pos-4)
 		}
 		if magic[0] == 0 && magic[1] == 0 {
 			if file, ok := src.(io.ReaderAt); ok {

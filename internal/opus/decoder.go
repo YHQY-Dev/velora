@@ -42,6 +42,26 @@ func (d *Decoder) Read(p []byte) (int, error) {
 	d.pending = d.pending[n:]
 	return n, nil
 }
+
+// Checkpoint keeps the synthesis histories, not the packet or PCM buffers.
+func (d *Decoder) Checkpoint() func() {
+	if len(d.pending) != 0 {
+		return nil
+	}
+	reset := d.src.PageCheckpoint()
+	if reset == nil {
+		return nil
+	}
+	speech, transform := d.speech, d.transform
+	position, first, mode := d.position, d.first, d.mode
+	return func() {
+		reset()
+		d.pending = nil
+		d.speech, d.transform = speech, transform
+		d.position, d.first, d.mode = position, first, mode
+	}
+}
+
 func (d *Decoder) packet(p packets.OpusPacket) error {
 	frames, err := p.Frames(d.frames[:0])
 	if err != nil || len(frames) == 0 {

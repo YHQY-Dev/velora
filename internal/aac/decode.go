@@ -28,6 +28,34 @@ func New(rate, channels int) (*Decoder, error) {
 	}
 	return d, nil
 }
+
+// Reset restarts the same sample rate and channel layout without allocating
+// new transform plans or retaining a decoder per rewind.
+func (d *Decoder) Reset() {
+	d.seed = 0x1f2e3d4c
+	for _, f := range d.filter[:d.count] {
+		f.prev = 0
+		f.overlap = [1024]float64{}
+	}
+}
+
+// Checkpoint captures overlap, previous window shape and PNS sequence.
+// Transform plans and per-unit scratch are reusable across restores.
+func (d *Decoder) Checkpoint() func() {
+	seed := d.seed
+	var prev [2]int
+	var overlap [2][1024]float64
+	for i, f := range d.filter[:d.count] {
+		prev[i], overlap[i] = f.prev, f.overlap
+	}
+	return func() {
+		d.seed = seed
+		for i, f := range d.filter[:d.count] {
+			f.prev, f.overlap = prev[i], overlap[i]
+		}
+	}
+}
+
 func (d *Decoder) Decode(data, dst []byte) error {
 	b := bits{data: data}
 	at := 0

@@ -1,0 +1,69 @@
+package velora
+
+import (
+	"io"
+	"sort"
+)
+
+// The index is populated only while decoding seekable streams. Keep at most
+// 64 states, thinning uniformly rather than keeping only recent positions.
+// Positions count delivered PCM bytes, including any partial sample reads.
+type checkpoint struct {
+	position, offset int64
+	restore          func()
+}
+type seekIndex struct {
+	points []checkpoint
+	stride int64
+}
+
+func (s *seekIndex) due(position int64, format PCMFormat) bool {
+	if s.stride == 0 {
+		s.stride = int64(format.SampleRate) * int64(format.Channels) * 2
+	}
+	last := int64(0)
+	if n := len(s.points); n > 0 {
+		last = s.points[n-1].position
+	}
+	return position-last >= s.stride
+}
+func (s *seekIndex) add(position int64, source io.Seeker, restore func()) {
+	if restore == nil {
+		return
+	}
+	var offset int64
+	if source != nil {
+		var err error
+		offset, err = source.Seek(0, io.SeekCurrent)
+		if err != nil || offset < 0 {
+			return
+		}
+	}
+	if len(s.points) == 64 {
+		for i := 0; i < 32; i++ {
+			s.points[i] = s.points[2*i+1]
+		}
+		for i := 32; i < 64; i++ {
+			s.points[i] = checkpoint{}
+		}
+		s.points = s.points[:32]
+		s.stride *= 2
+	}
+	s.points = append(s.points, checkpoint{position, offset, restore})
+}
+func (s *seekIndex) before(target int64) *checkpoint {
+	i := sort.Search(len(s.points), func(i int) bool { return s.points[i].position > target })
+	if i == 0 {
+		return nil
+	}
+	return &s.points[i-1]
+}
+func (p *checkpoint) resume(source io.Seeker) error {
+	if source != nil {
+		if _, err := source.Seek(p.offset, io.SeekStart); err != nil {
+			return err
+		}
+	}
+	p.restore()
+	return nil
+}

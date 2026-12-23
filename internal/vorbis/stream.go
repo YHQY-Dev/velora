@@ -119,6 +119,31 @@ func (d *Decoder) Read(dst []byte) (int, error) {
 	d.ready = d.ready[n:]
 	return n, nil
 }
+
+// Checkpoint stores only the overlap needed to reconstruct the next packet.
+func (d *Decoder) Checkpoint() func() {
+	if len(d.ready) != 0 {
+		return nil
+	}
+	reset := d.src.PageCheckpoint()
+	if reset == nil {
+		return nil
+	}
+	n, samples := d.prev, d.samples
+	history := make([]float64, n*d.Channels)
+	for i, ch := range d.previous {
+		copy(history[i*n:], ch[:n])
+	}
+	return func() {
+		reset()
+		d.ready = nil
+		d.prev, d.samples = n, samples
+		for i, ch := range d.previous {
+			copy(ch, history[i*n:(i+1)*n])
+		}
+	}
+}
+
 func (d *Decoder) decode(p ogg.Packet) error {
 	b := &cursor{data: p.Data}
 	if b.flag() {

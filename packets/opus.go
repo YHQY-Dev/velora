@@ -78,6 +78,11 @@ func OpenOpus(src io.Reader) (*Opus, error) {
 	return d, nil
 }
 
+// PageCheckpoint returns a packet cursor reset function at a complete
+// non-final page boundary, or nil inside a page. Before calling it, seek
+// the underlying reader back to its position at the time of the checkpoint.
+func (d *Opus) PageCheckpoint() func() { return d.r.PageCheckpoint() }
+
 // Next validates the RFC 6716 section 3 framing and reports the untrimmed duration.
 func (d *Opus) Next() (OpusPacket, error) {
 	p, err := d.r.Next()

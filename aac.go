@@ -1,9 +1,10 @@
 package velora
 
 import (
+	"io"
+
 	"github.com/YHQY-Dev/velora/internal/aac"
 	"github.com/YHQY-Dev/velora/packets"
-	"io"
 )
 
 var ErrInvalidAAC = aac.ErrInvalid
@@ -28,17 +29,18 @@ func openADTS(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openAAC(p, reset)
+	return openAAC(p, reset, s)
 }
 
 // OpenM4A decodes single-track AAC-LC, applying a single normal-rate edit.
 func OpenM4A(src io.ReaderAt, size int64) (Decoder, error) {
-	reset := func() (*packets.AAC, error) { return packets.OpenM4A(src, size) }
-	p, err := reset()
+	p, err := packets.OpenM4A(src, size)
 	if err != nil {
 		return nil, err
 	}
-	return openAAC(p, reset)
+	// The sample table is immutable; its remaining suffix is the cursor.
+	initial := *p
+	return openAAC(p, func() (*packets.AAC, error) { next := initial; return &next, nil }, nil)
 }
 
 type aacStream struct {
@@ -52,9 +54,21 @@ type aacStream struct {
 
 func (d *aacStream) Format() PCMFormat { return PCMFormat{d.source.SampleRate, d.source.Channels, 16} }
 func (d *aacStream) init(p *packets.AAC) error {
-	c, e := aac.New(p.SampleRate, p.Channels)
-	if e != nil {
-		return e
+	c := d.codec
+	if c == nil {
+		var e error
+		c, e = aac.New(p.SampleRate, p.Channels)
+		if e != nil {
+			return e
+		}
+	} else {
+		if d.source.SampleRate != p.SampleRate || d.source.Channels != p.Channels {
+			return ErrInvalidAAC
+		}
+		// Bookmarks refer to this cursor, not a particular payload buffer.
+		*d.source = *p
+		p = d.source
+		c.Reset()
 	}
 	*d = aacStream{source: p, codec: c, skip: p.Priming, left: p.Frames}
 	if d.left == 0 {
@@ -62,7 +76,7 @@ func (d *aacStream) init(p *packets.AAC) error {
 	}
 	return nil
 }
-func openAAC(p *packets.AAC, reset func() (*packets.AAC, error)) (Decoder, error) {
+func openAAC(p *packets.AAC, reset func() (*packets.AAC, error), s io.Seeker) (Decoder, error) {
 	d := new(aacStream)
 	if err := d.init(p); err != nil {
 		return nil, err
@@ -70,23 +84,7 @@ func openAAC(p *packets.AAC, reset func() (*packets.AAC, error)) (Decoder, error
 	if reset == nil {
 		return d, nil
 	}
-	return &positioned{Decoder: d, seek: func(n int64) error {
-		if n < 0 || n > 1<<60 || p.Frames != 0 && n > p.Frames {
-			return ErrFrameRange
-		}
-		next, err := reset()
-		if err != nil {
-			return err
-		}
-		if err = d.init(next); err != nil {
-			return err
-		}
-		_, err = io.CopyN(io.Discard, d, n*int64(2*p.Channels))
-		if err == io.EOF {
-			return ErrFrameRange
-		}
-		return err
-	}}, nil
+	return &seekAAC{aacStream: d, reset: reset, s: s}, nil
 }
 func (d *aacStream) Read(p []byte) (int, error) {
 	if len(p) == 0 {

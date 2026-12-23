@@ -1,7 +1,6 @@
 package velora
 
 import (
-	"bytes"
 	"io"
 	"math"
 
@@ -19,7 +18,7 @@ var (
 )
 
 // OpenOgg decodes sequential Vorbis or Opus links with the same PCM format.
-// A seekable source enables exact sample-frame positioning by replay.
+// Seekable inputs retain sparse page checkpoints for exact positioning.
 func OpenOgg(src io.Reader) (Decoder, error) {
 	s, pos := seekOrigin(src)
 	return openOgg(src, s, pos)
@@ -47,7 +46,7 @@ func readLink(src io.Reader) (*oggLink, error) {
 	if _, e := io.ReadFull(src, head[27:n+8]); e != nil {
 		return nil, e
 	}
-	input := io.MultiReader(bytes.NewReader(head[:n+8]), src)
+	input := &signatureReader{head[:n+8], src}
 	if string(head[n:n+8]) == "OpusHead" {
 		p, e := packets.OpenOpus(input)
 		if e != nil {
@@ -76,7 +75,7 @@ func openOgg(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	}
 	d := &oggStream{src: src, link: link}
 	if s != nil && pos >= 0 {
-		return &seekOgg{d, s, pos}, nil
+		return &seekOgg{oggStream: d, s: s, origin: pos}, nil
 	}
 	return d, nil
 }
@@ -97,7 +96,7 @@ func (d *oggStream) Read(p []byte) (int, error) {
 		if _, d.err = io.ReadFull(d.src, first[:]); d.err != nil {
 			break
 		}
-		next, e := readLink(io.MultiReader(bytes.NewReader(first[:]), d.src))
+		next, e := readLink(&signatureReader{first[:], d.src})
 		if e != nil {
 			d.err = e
 			break
@@ -113,8 +112,31 @@ func (d *oggStream) Read(p []byte) (int, error) {
 
 type seekOgg struct {
 	*oggStream
-	s      io.ReadSeeker
-	origin int64
+	s           io.ReadSeeker
+	origin      int64
+	index       seekIndex
+	indexedLink *oggLink
+}
+
+func (d *seekOgg) Read(p []byte) (int, error) {
+	before := d.link
+	n, err := d.oggStream.Read(p)
+	if before != d.link {
+		// Do not retain setup tables from every link of a chained stream.
+		d.index = seekIndex{}
+		d.indexedLink = nil
+	}
+	if n > 0 && err == nil && d.index.due(d.position, d.Format()) {
+		if restore := d.link.Reader.(interface{ Checkpoint() func() }).Checkpoint(); restore != nil {
+			if d.indexedLink != nil && d.indexedLink != d.link {
+				d.index = seekIndex{}
+				d.index.due(d.position, d.Format())
+			}
+			d.indexedLink = d.link
+			d.index.add(d.position, d.s, restore)
+		}
+	}
+	return n, err
 }
 
 func (d *seekOgg) SeekFrame(frame int64) error {
@@ -123,7 +145,12 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 		return ErrFrameRange
 	}
 	target := frame * width
-	if target < d.position || d.err != nil {
+	if point := d.index.before(target); point != nil && (target < d.position || d.err != nil || point.position > d.position) {
+		if err := point.resume(d.s); err != nil {
+			return err
+		}
+		d.link, d.position, d.err = d.indexedLink, point.position, nil
+	} else if target < d.position || d.err != nil {
 		if _, e := d.s.Seek(d.origin, io.SeekStart); e != nil {
 			return e
 		}
@@ -137,7 +164,7 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 	if target == d.position {
 		return nil
 	}
-	_, err := io.CopyN(io.Discard, d.oggStream, target-d.position)
+	_, err := io.CopyN(io.Discard, d, target-d.position)
 	if err == io.EOF {
 		return ErrFrameRange
 	}
