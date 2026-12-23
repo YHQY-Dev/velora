@@ -1,0 +1,163 @@
+package opus
+
+import (
+	"github.com/YHQY-Dev/velora/internal/mdct"
+	"math"
+)
+
+var window = func() (w [120]float64) {
+	for j := range w {
+		v := math.Sin(math.Pi * (float64(j) + .5) / 240)
+		w[j] = math.Sin(math.Pi * .5 * v * v)
+	}
+	return
+}()
+
+func (f comb) apply(x []float64, i int) float64 {
+	if f.gain == 0 {
+		return 0
+	}
+	k := i - f.period
+	t := [3][3]float64{{.306640625, .217041015625, .129638671875}, {.4638671875, .26806640625, 0}, {.7998046875, .10009765625, 0}}[f.tap]
+	return f.gain * (t[0]*x[k] + t[1]*(x[k-1]+x[k+1]) + t[2]*(x[k-2]+x[k+2]))
+}
+func (s *transform) synthesize(l *layout, c int, x, y []float64) {
+	lm := l.lm
+	if l.short {
+		lm = 0
+	}
+	n := 120 << lm
+	blocks := len(y) / n
+	if s.plans[lm] == nil {
+		s.plans[lm] = mdct.New(n)
+	}
+	var in [960]float64
+	var work [1920]float64
+	var data [1984]float64
+	copy(data[:], s.past[c][:])
+	for j := 0; j < blocks; j++ {
+		for i := 0; i < n; i++ {
+			in[i] = x[i*blocks+j]
+		}
+		s.plans[lm].Inverse(in[:n], work[:n*2])
+		z := work[(n-120)/2:]
+		for i := 0; i < n; i++ {
+			v := z[i]
+			if i < 120 {
+				v = window[i]*v + s.overlap[c][i]
+				s.overlap[c][i] = z[n+i] * window[119-i]
+			}
+			data[1024+j*n+i] = v
+		}
+	}
+	for j := range y {
+		i := 1024 + j
+		a, b := s.current, l.filter
+		if j < 120 {
+			a, b = s.prev, s.current
+		}
+		v := b.apply(data[:], i)
+		if j < 240 {
+			w := window[j%120]
+			v = w*w*v + (1-w*w)*a.apply(data[:], i)
+		}
+		data[i] += v
+		s.memory[c] = data[i] + .850006103515625*s.memory[c]
+		y[j] += s.memory[c]
+	}
+	copy(s.past[c][:], data[len(y):])
+}
+
+// RFC 6716 §4.3.5: inject low-level noise only into empty short
+// transforms, then restore the unit energy of the whole band.
+func (s *transform) repair(l *layout, x *[2][960]float64) {
+	blocks := 1 << l.lm
+	for i := l.start; i < l.end; i++ {
+		b := l.bands[i]
+		depth := float64(b.bits) / float64(8*b.width)
+		for c := 0; c < l.ch; c++ {
+			z := x[c][eband5ms[i]*blocks : eband5ms[i+1]*blocks]
+			prev := math.Min(s.history[0][c][i], s.history[1][c][i])
+			g := math.Min(.5*math.Exp2(-depth), 2*math.Exp2(prev-s.energy[c][i])) / math.Sqrt(float64(len(z)))
+			changed := false
+			for j := 0; j < blocks; j++ {
+				empty := true
+				for k := j; k < len(z); k += blocks {
+					if z[k] != 0 {
+						empty = false
+						break
+					}
+				}
+				if empty {
+					changed = true
+					for k := j; k < len(z); k += blocks {
+						l.seed = 1664525*l.seed + 1013904223
+						z[k] = g * float64(2*int(l.seed>>31)-1)
+					}
+				}
+			}
+			if changed {
+				normalize(z, 1)
+			}
+		}
+	}
+}
+func (s *transform) decode(r *Range, config, ch, n int, out *[2][2880]float64) {
+	l := layout{ch: ch, r: r, seed: s.seed}
+	if config >= 16 {
+		l.lm = config & 3
+		l.end = [4]int{13, 17, 19, 21}[(config-16)/4]
+	} else {
+		l.lm = 2 + (config & 1)
+		l.start = 17
+		l.end = 19 + 2*((config>>1)&1)
+	}
+	silence := r.Tell() >= len(r.data)*8 || r.Tell() == 1 && r.Bit(15)
+	var x [2][960]float64
+	if ch == 1 {
+		for i, v := range s.energy[1] {
+			s.energy[0][i] = math.Max(s.energy[0][i], v)
+		}
+	}
+	if !silence {
+		l.coarse(s)
+		l.allocate()
+		l.refine(s, false)
+		l.shapes(&x)
+		repair := l.anti && r.Raw(1) != 0
+		l.refine(s, true)
+		if repair {
+			s.repair(&l, &x)
+		}
+	}
+	for c := 0; c < ch; c++ {
+		for i := 0; i < 21; i++ {
+			if silence || i < l.start || i >= l.end {
+				s.energy[c][i] = -28
+				continue
+			}
+			g := math.Exp2(math.Min(32, s.energy[c][i]+emeans[i]))
+			for k := eband5ms[i] << l.lm; k < eband5ms[i+1]<<l.lm; k++ {
+				x[c][k] *= g
+			}
+		}
+		s.synthesize(&l, c, x[c][:n], out[c][:n])
+	}
+	if ch == 1 {
+		s.energy[1] = s.energy[0]
+	}
+	if !l.short {
+		s.history[1], s.history[0] = s.history[0], s.energy
+	} else {
+		for c := range s.energy {
+			for i, e := range s.energy[c] {
+				s.history[0][c][i] = math.Min(e, s.history[0][c][i])
+			}
+		}
+	}
+	s.prev, s.current = s.current, l.filter
+	if l.lm != 0 {
+		s.prev = s.current
+	}
+	s.seed = r.span
+}
