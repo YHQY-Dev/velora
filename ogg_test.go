@@ -107,10 +107,11 @@ func TestOggVorbis(t *testing.T) {
 		t.Fatal(n, e)
 	}
 }
+func autoOpen(src io.Reader) (velora.Decoder, error) { return velora.Open(src) }
 func TestOggSeekLinks(t *testing.T) {
 	data := silentVorbis()
 	joined := append(append([]byte("prefix"), data...), data...)
-	for _, open := range []func(io.Reader) (velora.Decoder, error){velora.Open, velora.OpenOgg} {
+	for _, open := range []func(io.Reader) (velora.Decoder, error){autoOpen, velora.OpenOgg} {
 		src := bytes.NewReader(joined)
 		src.Seek(6, io.SeekStart)
 		d, e := open(src)
@@ -139,7 +140,7 @@ func TestOpusTrimAndReplay(t *testing.T) {
 	head := append([]byte("OpusHead"), 1, 2, 56, 1, 128, 187, 0, 0, 0, 0, 0)
 	tags := append([]byte("OpusTags"), make([]byte, 8)...)
 	link := bytes.Join([][]byte{page(0, 2, 0, head), page(1, 0, 0, tags), page(2, 4, 900, []byte{248, 255, 254})}, nil)
-	for _, open := range []func(io.Reader) (velora.Decoder, error){velora.Open, velora.OpenOgg} {
+	for _, open := range []func(io.Reader) (velora.Decoder, error){autoOpen, velora.OpenOgg} {
 		d, e := open(bytes.NewReader(bytes.Repeat(link, 2)))
 		if e != nil {
 			t.Fatal(e)

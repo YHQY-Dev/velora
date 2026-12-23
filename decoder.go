@@ -77,7 +77,11 @@ func (r *signatureReader) Read(p []byte) (int, error) {
 }
 
 // Open detects FLAC, RIFF/WAVE, MP3, ADTS or Ogg. M4A requires random access.
-func Open(src io.Reader) (Decoder, error) {
+func detect(src io.Reader, o options) (Decoder, error) {
+	original := src
+	if o.policy == SeekDisabled {
+		original = nil
+	}
 	input := &struct {
 		signatureReader
 		tag [4]byte
@@ -89,15 +93,15 @@ func Open(src io.Reader) (Decoder, error) {
 	input.prefix, input.tail = magic, src
 	switch string(magic[:]) {
 	case "OggS":
-		s, pos := seekOrigin(src)
+		s, pos := seekOrigin(original)
 		return openOgg(input, s, pos-4)
 	case "RIFF":
-		return openWAVE(input, src)
+		return openWAVE(input, original)
 	case "fLaC":
-		return openFLAC(input, src)
+		return openFLAC(input, original)
 	default:
 		if magic[0] == 255 && magic[1]&0xf6 == 0xf0 {
-			s, pos := seekOrigin(src)
+			s, pos := seekOrigin(original)
 			return openADTS(input, s, pos-4)
 		}
 		if magic[0] == 0 && magic[1] == 0 {
@@ -116,7 +120,7 @@ func Open(src io.Reader) (Decoder, error) {
 			}
 		}
 		if string(magic[:3]) == "ID3" || magic[0] == 255 && magic[1]&0xe6 == 0xe2 {
-			return openMP3(input, src)
+			return openMP3(input, original)
 		}
 		return nil, ErrUnknownFormat
 	}

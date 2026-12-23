@@ -118,6 +118,7 @@ type seekOgg struct {
 	origin      int64
 	index       seekIndex
 	indexedLink *oggLink
+	options     options
 }
 
 // If headers end at a page boundary, rewind the packet cursor rather
@@ -131,9 +132,12 @@ func (d *seekOgg) startLink() {
 }
 
 func (d *seekOgg) limitHistory() {
-	// CELT pitch history alone occupies 16 KiB per checkpoint.
+	max, cost := 64, 8192*d.link.Channels
 	if _, ok := d.link.Reader.(*opus.Decoder); ok {
-		d.index.limit = 18
+		max, cost = 18, 24576
+	}
+	if d.index.stride == 0 || d.index.limit == 0 || d.position == 0 {
+		d.index.configure(d.options, max, cost, d.Format())
 	}
 }
 func (d *seekOgg) Read(p []byte) (int, error) {
@@ -143,6 +147,7 @@ func (d *seekOgg) Read(p []byte) (int, error) {
 		// Do not retain setup tables from every link of a chained stream.
 		d.index = seekIndex{}
 		d.indexedLink = nil
+		d.limitHistory()
 	}
 	if n > 0 && err == nil && d.index.due(d.position, d.Format()) {
 		if restore := d.link.Reader.(interface{ Checkpoint() func() }).Checkpoint(); restore != nil {

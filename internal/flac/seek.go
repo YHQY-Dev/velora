@@ -24,15 +24,29 @@ type seekIndex struct {
 	source io.ReadSeeker
 	offset int64
 	points []checkpoint
+	stride uint64
+	limit  int
 }
 
 func (r *Reader) EnableSeek(src io.ReadSeeker, base int64) {
-	r.index = &seekIndex{source: src, offset: base, points: []checkpoint{{offset: base}}}
+	r.index = &seekIndex{source: src, offset: base, stride: 32, limit: 4096, points: []checkpoint{{offset: base}}}
+}
+
+func (r *Reader) ConfigureIndex(limit, scale int) {
+	r.index.limit = limit
+	r.index.stride = 8 * uint64(scale)
 }
 
 // Record only validated boundaries. Buffered read-ahead must not affect offsets.
 func (s *seekIndex) record(frame, sample uint64, size int64) {
-	if frame%32 == 0 && frame > s.points[len(s.points)-1].frame {
+	if s.limit > 1 && frame%s.stride == 0 && frame > s.points[len(s.points)-1].frame {
+		if len(s.points) == s.limit {
+			for i := 1; i < s.limit/2; i++ {
+				s.points[i] = s.points[2*i]
+			}
+			s.points = s.points[:s.limit/2]
+			s.stride *= 2
+		}
 		s.points = append(s.points, checkpoint{offset: s.offset, frame: frame, sample: sample})
 	}
 	s.offset += size

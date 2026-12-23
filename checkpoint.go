@@ -19,8 +19,11 @@ type seekIndex struct {
 }
 
 func (s *seekIndex) due(position int64, format PCMFormat) bool {
+	if s.limit == 1 {
+		return false
+	}
 	if s.stride == 0 {
-		s.stride = int64(format.SampleRate) * int64(format.Channels) * 2
+		s.stride = int64(format.SampleRate) * int64(format.Channels) * int64(format.BitsPerSample/8)
 	}
 	last := int64(0)
 	if n := len(s.points); n > 0 {
