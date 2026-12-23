@@ -53,20 +53,30 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 		copy(dst[120:], z[120:n])
 	}
 	memory := s.memory[c]
-	for j := range y {
-		i := 1024 + j
-		a, b := s.current, l.filter
-		if j < 120 {
-			a, b = s.prev, s.current
+	// A disabled pitch filter needs neither delay-line lookups nor
+	// crossfade evaluation. The delay history is still updated below.
+	plain := s.current.gain == 0 && s.prev.gain == 0 && l.filter.gain == 0
+	if plain {
+		for j, v := range data[1024 : 1024+len(y)] {
+			memory = v + .850006103515625*memory
+			y[j] += memory
 		}
-		v := b.apply(data[:], i)
-		if j < 240 {
-			w := window[j%120]
-			v = w*w*v + (1-w*w)*a.apply(data[:], i)
+	} else {
+		for j := range y {
+			i := 1024 + j
+			a, b := s.current, l.filter
+			if j < 120 {
+				a, b = s.prev, s.current
+			}
+			v := b.apply(data[:], i)
+			if j < 240 {
+				w := window[j%120]
+				v = w*w*v + (1-w*w)*a.apply(data[:], i)
+			}
+			data[i] += v
+			memory = data[i] + .850006103515625*memory
+			y[j] += memory
 		}
-		data[i] += v
-		memory = data[i] + .850006103515625*memory
-		y[j] += memory
 	}
 	s.memory[c] = memory
 	copy(s.past[c][:], data[len(y):])

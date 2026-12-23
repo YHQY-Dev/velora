@@ -164,10 +164,17 @@ func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, 
 	normalize(x, gain)
 }
 func haar(x []float64, stride int) {
+	if stride == 1 {
+		for i := 1; i < len(x); i += 2 {
+			a, b := x[i-1], x[i]
+			x[i-1], x[i] = (a+b)*(math.Sqrt2/2), (a-b)*(math.Sqrt2/2)
+		}
+		return
+	}
 	for i := 0; i+stride < len(x); i += stride * 2 {
 		for j := i; j < i+stride; j++ {
 			a, b := x[j], x[j+stride]
-			x[j], x[j+stride] = (a+b)*math.Sqrt2/2, (a-b)*math.Sqrt2/2
+			x[j], x[j+stride] = (a+b)*(math.Sqrt2/2), (a-b)*(math.Sqrt2/2)
 		}
 	}
 }
@@ -176,6 +183,9 @@ func permute(x []float64, blocks int, long, inverse bool) {
 		return
 	}
 	var tmp [176]float64
+	if blocks == len(x) && !long {
+		return
+	}
 	copy(tmp[:], x)
 	n := len(x) / blocks
 	for col := 0; col < blocks; col++ {

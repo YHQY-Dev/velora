@@ -1,7 +1,10 @@
 // Package opus implements the entropy primitives shared by SILK and CELT.
 package opus
 
-import "math/bits"
+import (
+	"encoding/binary"
+	"math/bits"
+)
 
 // Range decodes one frame. The front stream is arithmetic coded, while
 // raw CELT bits grow backwards from the last byte (RFC 6716 section 4.1).
@@ -102,6 +105,13 @@ func (r *Range) Raw(n uint) uint32 {
 	if n > 32 || r.tail+int(n) > 8*len(r.data) {
 		r.bad = true
 		return 0
+	}
+	// Uniform alphabets need at most 24 raw bits, fitting in the last
+	// four bytes even with an unaligned cursor.
+	if end := len(r.data) - (r.tail >> 3); end >= 4 && n <= 24 {
+		word := binary.BigEndian.Uint32(r.data[end-4:end]) >> uint(r.tail&7)
+		r.tail += int(n)
+		return word & ((1 << n) - 1)
 	}
 	var v uint32
 	for i := uint(0); i < n; {
