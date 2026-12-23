@@ -2,6 +2,34 @@
 
 #include "textflag.h"
 
+#define TAP(OFF) \
+ MOVQ OFF(DI),BX; \
+ IMULQ OFF(SI),BX; \
+ ADDQ BX,DX
+
+#define FIRST3() \
+ MOVQ (DI),DX; \
+ IMULQ (SI),DX; \
+ TAP(8); \
+ TAP(16)
+
+#define FINISH(OFF,LABEL) \
+ IMULQ R15,R13; \
+ ADDQ R13,DX; \
+ MOVQ AX,R13; \
+ IMULQ R12,AX; \
+ ADDQ DX,AX; \
+ SARQ CX,AX; \
+ ADDQ OFF(SI),AX; \
+ LEAQ (AX)(R10*1),DX; \
+ CMPQ DX,R11; \
+ JAE invalid; \
+ MOVQ AX,OFF(SI); \
+ ADDQ $8,SI; \
+ DECQ R8; \
+ JNZ LABEL; \
+ JMP valid
+
 // Keep the immediate predecessor in AX so its dependency chain does not
 // include a store/load round trip or the horizontal vector reduction.
 TEXT ·restoreAVX2(SB), NOSPLIT, $0-49
@@ -15,6 +43,37 @@ TEXT ·restoreAVX2(SB), NOSPLIT, $0-49
  DECQ R9
  MOVQ (DI)(R9*8), R12
  MOVQ (SI)(R9*8), AX
+ // Orders five through eight dominate music. Keep the newest two
+ // samples in registers and start the older products independently.
+ CMPQ R9,$7
+ JA wide
+ MOVQ -8(SI)(R9*8), R13
+ MOVQ -8(DI)(R9*8), R15
+ CMPQ R9,$6
+ JE order7
+ JB small
+order8:
+ FIRST3()
+ TAP(24)
+ TAP(32)
+ TAP(40)
+ FINISH(64,order8)
+order7:
+ FIRST3()
+ TAP(24)
+ TAP(32)
+ FINISH(56,order7)
+small:
+ CMPQ R9,$4
+ JE order5
+order6:
+ FIRST3()
+ TAP(24)
+ FINISH(48,order6)
+order5:
+ FIRST3()
+ FINISH(40,order5)
+wide:
  MOVQ R9, R13
  ANDQ $-4, R13
  VMOVDQU (DI), Y2
@@ -57,6 +116,7 @@ last:
  ADDQ $8, SI
  DECQ R8
  JNZ sample
+valid:
  MOVB $1, ret+48(FP)
  VZEROUPPER
  RET
