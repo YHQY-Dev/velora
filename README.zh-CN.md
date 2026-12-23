@@ -22,19 +22,19 @@ return err
 - **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。暂不支持浮点和扩展格式。
 - **FLAC**：依据 [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639) 实现，支持 1～8 声道、恒定值、原始采样、固定预测和 LPC。逐帧验证 CRC-8 和 CRC-16。如需额外校验整个音频流的 MD5，可从文件开头调用 `velora.VerifyFLAC(src)`；未提供摘要时返回 `ErrNoFLACDigest`。
 - **MP3（实验性）**：支持 MPEG-1/2/2.5 Layer III 的 9 种采样率（8～48 kHz），单声道、立体声、中侧与强度立体声，CBR 和 VBR，输出有符号 S16LE。`OpenMP3` 返回的解码器可通过 `Metadata()` 读取 Xing、Info 或 VBRI 的帧数和字节数。有效的 LAME 或兼容标签会触发无缝裁剪。暂不支持自由码率和 CRC 校验。
-- **Ogg Vorbis（实验性）**：支持 Floor 0/1、Residue 0/1/2，按 Vorbis 声道顺序输出 S16LE，校验页 CRC，按结束页的采样位置裁剪。支持同采样率、同声道数的链式播放，以及可跳转输入上的精确定位（后退需从头解码）。不支持多流复用或 Ogg FLAC。30 秒立体声合成音频解码耗时 **18.64 ms**，详见[测试方法](docs/performance.md)。
+- **Ogg Vorbis（实验性）**：支持 Floor 0/1、Residue 0/1/2，按 Vorbis 声道顺序输出 S16LE，校验页 CRC，按结束页的采样位置裁剪。支持同采样率、同声道数的链式播放，以及可跳转输入上的精确定位（复用已解码页的检查点）。不支持多流复用或 Ogg FLAC。30 秒立体声合成音频解码耗时 **15.33 ms**，详见[测试方法](docs/performance.md)。
 
-- **AAC-LC（实验性）**：通过 `OpenADTS(src)` 或 `OpenM4A(readerAt, size)` 解码单声道、立体声 S16LE。支持单轨非分片 M4A 的单段正常速率编辑。可跳转输入通过重放精确定位。不支持 SBR、PS 或 DRM。
+- **AAC-LC（实验性）**：通过 `OpenADTS(src)` 或 `OpenM4A(readerAt, size)` 解码单声道、立体声 S16LE。支持单轨非分片 M4A 的单段正常速率编辑。可跳转输入通过稀疏检查点精确定位。不支持 SBR、PS 或 DRM。
 
-- **Ogg Opus（实验性）**：`OpenOgg` 可解码 SILK、CELT 和混合模式，输出 48 kHz S16LE（映射族 0，单声道或立体声），自动跳过编码前延迟、应用增益并裁剪尾部。30 秒立体声合成音频解码耗时 **82.60 ms**，详见[测试方法](docs/performance.md)。
+- **Ogg Opus（实验性）**：`OpenOgg` 可解码 SILK、CELT 和混合模式，输出 48 kHz S16LE（映射族 0，单声道或立体声），自动跳过编码前延迟、应用增益并裁剪尾部。30 秒立体声合成音频解码耗时 **75.78 ms**，详见[测试方法](docs/performance.md)。
 
 `packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（单轨非分片 AAC-LC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
 
 [FLAC 性能复测](docs/performance.md)：在 i5-14600K 上，两个 24 位 FLAC 样本的完整解码耗时从 `816c7b7` 的 103.50 / 203.41 ms 降至 **93.94 / 162.76 ms**。
 
-[六种格式横向测试](benchmarks/audio/README.md)涵盖完整解码、首次输出、内存分配、定位和 FFmpeg 校验。配对测试中，解码 30 秒立体声合成 AAC-LC 耗时 **20.85 ms**；在统一入口对比中，AAC 仍明显慢于 gen2brain/aac。
+[六种格式横向测试](benchmarks/audio/README.md)涵盖完整解码、首次输出、内存分配、定位和 FFmpeg 校验。配对测试中，解码 30 秒立体声合成 AAC-LC 耗时 **16.13 ms**；在此前的统一入口对比中，AAC 仍明显慢于 gen2brain/aac。
 
-WAVE、FLAC 和 MP3 输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；FLAC 和 MP3 边解码边建立稀疏索引，首次向前跳转可能需要解码此前的所有帧。MP3 从裁剪后第一个采样帧开始计数。
+输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；FLAC 和 MP3 边解码边建立稀疏索引，首次向前跳转可能需要解码此前的所有帧。MP3 从裁剪后第一个采样帧开始计数。Vorbis、Opus 和 AAC-LC 最多保留 64 个解码状态检查点，首次跳到未解码区间仍需顺序解码。详见[定位和精度实测](docs/performance.md)。
 
 需要浮点音频时，使用 `d, err := velora.OpenMP3Float32(src)`。`Read([]float32)` 返回交错排列的采样值个数，不是字节数。满幅值为 1，超出范围的峰值不裁剪。跳转前请判断解码器是否实现 `velora.SeekableFloatMP3`。
 

@@ -2,13 +2,13 @@
 
 ## Ogg Vorbis → PCM
 
-`velora.OpenOgg` and `velora.Open` accept non-seekable input. They read consecutive links with matching sample rates and channel counts. A seekable source enables sample-exact `SeekFrame`; backward seeks replay from the original byte offset. Pages are checked before packets are exposed. The reader tracks serial number, sequence and continuation flags, and limits reassembled packets to 16 MiB.
+`velora.OpenOgg` and `velora.Open` accept non-seekable input. They read consecutive links with matching sample rates and channel counts. A seekable source enables sample-exact `SeekFrame`; backward seeks can reuse checkpoints at complete page boundaries. Pages are checked before packets are exposed. The reader tracks serial number, sequence and continuation flags, and limits reassembled packets to 16 MiB.
 
 The [Vorbis I specification](https://xiph.org/vorbis/doc/Vorbis_I_spec.html) defines codebook assignment, floor reconstruction, residue decoding, channel coupling and block transitions. Velora uses a half-length complex FFT with phase rotations to evaluate the inverse MDCT, tested independently against the cosine sum. Both floor types and all three residue types are supported. The output follows Vorbis channel order (up to eight channels); verification has focused on mono and stereo. Floor 0 has synthetic filter tests only; the FFmpeg matrix exercises floor 1. The decoder assumes an initial PCM position of zero and trims the last block using the EOS granule; arbitrary splice offsets are not handled.
 
 ## Ogg Opus → PCM
 
-`velora.OpenOgg` and `velora.Open` decode mapping family 0 to mono or stereo S16LE at 48 kHz. They apply pre-skip, Q8 output gain and final granule trimming. As for Vorbis, backward seeking replays a seekable source to restore decoder state. This is a file decoder, not a network jitter buffer: it does not recover dropped packets, synthesize packet loss concealment or decode multistream surround sound.
+`velora.OpenOgg` and `velora.Open` decode mapping family 0 to mono or stereo S16LE at 48 kHz. They apply pre-skip, Q8 output gain and final granule trimming. Checkpoints preserve CELT overlap, pitch and energy histories, SILK predictors, resampling state and the granule clock. This is a file decoder, not a network jitter buffer: it does not recover dropped packets, synthesize packet loss concealment or decode multistream surround sound.
 
 The implementation follows [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716) and the hybrid folding correction in [RFC 8251 §9](https://www.rfc-editor.org/rfc/rfc8251#section-9). SILK uses fixed-point pitch and LPC feedback followed by polyphase resampling. CELT uses pulse-vector decoding, folding, a mixed-radix inverse transform and overlap synthesis. Hybrid frames share the range decoder. Numerical codebooks, probabilities and resampling constants come from RFC 6716 Appendix A; see [COPYING](../internal/opus/COPYING). No external codec is required at runtime.
 
@@ -16,7 +16,11 @@ An external check used FFmpeg's libopus decoder on 30 two-second files: mono and
 
 ## AAC-LC → PCM
 
-`velora.OpenADTS` accepts sequential input. `velora.OpenM4A` requires `io.ReaderAt` and a byte length. Automatic M4A detection looks for `ftyp` on a seekable `io.ReaderAt`. The PCM path handles one or two channels and 1024-sample blocks only. ADTS preserves encoder delay and padding. A single normal-speed M4A edit selects the playable interval, rounded to the nearest sample at the movie time scale. Without an edit the decoder emits all coded samples. Exact seeks replay from the start, including noise and overlap history.
+`velora.OpenADTS` accepts sequential input. `velora.OpenM4A` requires `io.ReaderAt` and a byte length. Automatic M4A detection looks for `ftyp` on a seekable `io.ReaderAt`. The PCM path handles one or two channels and 1024-sample blocks only. ADTS preserves encoder delay and padding. A single normal-speed M4A edit selects the playable interval, rounded to the nearest sample at the movie time scale. Without an edit the decoder emits all coded samples. AAC checkpoints save the ADTS byte position or the remaining M4A sample table, the noise generator, previous window shapes and overlap samples. They do not copy packet buffers.
+
+### Exact seek cost
+
+The Ogg and AAC indexes are built during reads. Entries are at least one second apart initially and recorded only after draining a complete AAC unit or the last packet of a complete Ogg page. At 64 entries the index discards alternate states and doubles the spacing. Binary search selects the nearest earlier checkpoint, followed by decoding to the requested frame. A seek before the first entry restarts at the original offset. Chained Ogg links discard the previous index rather than retaining unbounded setup tables. Cold seeks and streams without suitable page boundaries can still require full replay. No index is built for pipes.
 
 The frequency-band boundaries and code length/symbol order in `internal/aac/iso.go` are derived from ISO/IEC 14496-3:2009, subpart 4, tables 4.129–4.141 and 4.A.1–4.A.12. Each Huffman entry is `length*512 + symbol` in increasing binary-fraction order. The decoder reconstructs prefix trees, expands spectral tuples, applies pulse data, inverse quantization, perceptual noise substitution, mid/side and intensity stereo, then temporal noise shaping. Sine and Kaiser-Bessel derived windows are computed from their definitions. The transform and overlap buffers are per channel. SBR, parametric stereo, coupling elements, program configurations and 960-sample frames are outside this subset.
 
@@ -31,4 +35,4 @@ References: [RFC 3533](https://www.rfc-editor.org/rfc/rfc3533), [RFC 7845](https
 
 ## Checks
 
-`go test ./...` uses generated data only. `FFMPEG=ffmpeg go test -run TestContainerFFmpeg -count=1 .` additionally checks stereo ADTS, trimmed M4A and Vorbis PCM within one signed 16-bit unit, Ogg Opus duration, replay and a 20 dB signal-to-error floor including low-rate sweeps, and byte-identical AAC access units before and after remuxing M4A to ADTS. This requires FFmpeg with libvorbis, libopus and AAC encoding enabled. No audio fixture or external decoder is linked into Velora.
+`go test ./...` uses generated data only. `FFMPEG=ffmpeg go test -run TestContainerFFmpeg -count=1 .` additionally checks stereo ADTS, trimmed M4A and Vorbis PCM within one signed 16-bit unit, Ogg Opus duration, replay and a 20 dB signal-to-error floor for low-rate sweeps and a 60 dB floor for correlated CELT bursts, and byte-identical AAC access units before and after remuxing M4A to ADTS. This requires FFmpeg with libvorbis, libopus and AAC encoding enabled. No audio fixture or external decoder is linked into Velora.

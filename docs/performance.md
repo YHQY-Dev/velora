@@ -1,5 +1,35 @@
 # Audio decoder measurements
 
+## P14–P16: Opus accuracy, decode speed and indexed seeks
+
+Windows/amd64, i5-14600K, Go 1.27.0, against `6a9a46b`. Five alternating pairs of `BenchmarkStream/Stereo -cpu=1 -benchtime=250ms`, median ms per entire non-seekable stream. Same 30 s synthetic inputs and two full-length external FLAC songs as P13. [Raw timings and Opus errors](../benchmarks/audio/results/p14-p16.txt).
+
+| Format | Before | After | Time saved |
+|---|---:|---:|---:|
+| ADTS AAC-LC | 20.782 | 16.134 | 22.4% |
+| Vorbis | 18.629 | 15.333 | 17.7% |
+| Opus | 83.360 | 75.777 | 9.1% |
+
+AAC decodes whole bands with 13-bit spectral prefixes and signed inverse quantization. This trades shared memory for speed: the 11 five-byte prefix arrays now total 440 KiB instead of 110 KiB. AVX2 rotates the FFT output directly into the four IMDCT quadrants and combines equal-length AAC and Vorbis windows with overlap history. CELT skips unnecessary permutations, accelerates raw-bit reads and bypasses inactive pitch filters. MP3 synthesis unrolling and alternate FLAC Rice thresholds gave no consistent benefit and were discarded. MP3 (7.38 ms) and FLAC (93.36/162.75 ms) are unchanged controls, not claimed gains.
+
+### Seek after sequential decoding
+
+`benchmarks/audio` synthetic `Seek50`, `-cpu=1 -benchtime=150ms -count=3`, median ms, separate batches. Each iteration seeks to 15 seconds and checks one stereo frame on an already decoded input. The index is built outside the timer. Times depend on the distance to the previous checkpoint; these are not arbitrary cold seek latencies.
+
+| Format | Replay | Indexed | Allocated per seek, before → after |
+|---|---:|---:|---:|
+| Vorbis | 9.392 | 0.357 | 907,037 → 56 B |
+| ADTS AAC-LC | 10.354 | 0.370 | 178,096 → 24 B |
+| Opus | 40.962 | 0.099 | 382,354 → 56 B |
+
+The [index](containers.md#exact-seek-cost) trades retained decoder history for less replay. These per-seek figures exclude the retained states. `TestCheckpointFFmpeg` compares partial reads across repeated seeks against sequential PCM, including M4A edits. `TestOpusLongStream` exercises five minutes of synthetic packets, index thinning and truncated final pages.
+
+### Opus verification
+
+Fully recombined CELT transients must not be permuted as multiple blocks. Uncoded side partitions also must not consume random noise. On the original P13 music excerpt, these fixes improved S16 signal-to-error ratio versus FFmpeg/libopus from **32.34 to 84.10 dB** and reduced peak error from **6,563 to 15**. Across 11 in-memory transcodes (seconds 30–60, 48 kHz stereo, 192 kb/s), median SNR was **56.24 dB**, range **34.87–85.14 dB**, worst peak **3,818**. Opus is not bit-exact. The 30 synthetic tone, sweep and noise streams covered SILK, CELT, hybrid and transitions (38.19–105.92 dB). No recordings are distributed.
+
+The [previous native ARM64 run](https://github.com/YHQY-Dev/velora/actions/runs/51300163813) passed at `6a9a46b`, with paired stereo time reductions of 9.50% MP3, 3.88% FLAC, 19.39% Vorbis, 27.82% Opus and 24.87% AAC. These are P11–P13 results, not measurements of the changes above.
+
 ## P11–P13: native kernels and multi-format decoding
 
 Windows/amd64, i5-14600K, Go 1.27.0. Median ms per complete decode; five pairs alternating order against `816c7b7`, `BenchmarkStream -cpu=1 -benchtime=200ms`. Inputs: the 30 s synthetic streams used by the codec benchmarks and the same two **full-length** external 24-bit stereo FLAC tracks described below. The FLAC rows are different songs, not controlled sample-rate comparisons. In the [raw paired timings](../benchmarks/audio/results/paired.txt) `base` is `816c7b7`, `final` is this change, and the FLAC `Mono` slot was repurposed for the 96 kHz stereo track. See [peer comparisons, first reads, seeks and accuracy](../benchmarks/audio/README.md) for a separate, auto-detected workload.
