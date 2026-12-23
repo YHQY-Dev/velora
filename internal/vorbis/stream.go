@@ -92,11 +92,13 @@ func Open(src *ogg.Reader, id []byte) (*Decoder, error) {
 		}
 	}
 	n := d.half[1]
-	for c := 0; c < d.Channels; c++ {
-		d.spectrum = append(d.spectrum, make([]float64, n))
-		d.curve = append(d.curve, make([]float64, n))
-		d.previous = append(d.previous, make([]float64, n))
+	planes := make([][]float64, 3*d.Channels)
+	samples := make([]float64, n*len(planes))
+	for i := range planes {
+		planes[i] = samples[:n:n]
+		samples = samples[n:]
 	}
+	d.spectrum, d.curve, d.previous = planes[:d.Channels], planes[d.Channels:2*d.Channels], planes[2*d.Channels:]
 	d.scratch = make([]byte, n*d.Channels)
 	d.pcm = make([]byte, 2*n*d.Channels)
 	d.work = make([]float64, n*2)

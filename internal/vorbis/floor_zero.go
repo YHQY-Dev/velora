@@ -20,7 +20,7 @@ func (f *floorZero) parse(b *cursor, books []book) error {
 	f.indices = make([]int, b.read(4)+1)
 	for i := range f.indices {
 		k := b.read(8)
-		if k >= len(books) || len(books[k].values) == 0 || b.bad {
+		if k >= len(books) || !books[k].hasValues() || b.bad {
 			return ErrInvalid
 		}
 		f.indices[i] = k
@@ -56,8 +56,8 @@ func (f *floorZero) curve(b *cursor, books []book, out []float64) bool {
 			return false
 		}
 		var v float64
-		for _, x := range c.values[j*c.dim:][:c.dim] {
-			v = last + x
+		for k := 0; k < c.dim; k++ {
+			v = last + c.value(j*c.dim+k)
 			lsp[i] = 2 * math.Cos(v)
 			i++
 			if i == f.order {

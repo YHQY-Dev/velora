@@ -45,10 +45,19 @@ type prefix struct {
 	width uint8
 }
 type book struct {
-	fast   [256]prefix
-	dim    int
-	nodes  [][2]int
-	values []float64
+	fast     [256]prefix
+	dim      int
+	nodes    [][2]int32
+	values   []float64
+	integers []int16
+}
+
+func (c *book) hasValues() bool { return c.integers != nil || c.values != nil }
+func (c *book) value(i int) float64 {
+	if c.integers != nil {
+		return float64(c.integers[i])
+	}
+	return c.values[i]
 }
 
 func (c *book) symbol(b *cursor) int {
@@ -67,7 +76,7 @@ func (c *book) symbol(b *cursor) int {
 		}
 	}
 	for !b.bad {
-		next := c.nodes[node][b.read(1)]
+		next := int(c.nodes[node][b.read(1)])
 		if next < 0 {
 			return ^next
 		}
@@ -80,8 +89,28 @@ func (c *book) symbol(b *cursor) int {
 	return 0
 }
 
+// Group small setup allocations by element type. Each region has an
+// independent capacity so a malformed tree cannot overwrite another book.
+type bookStorage struct {
+	lengths  []byte
+	nodes    [][2]int32
+	integers []int16
+}
+
+func region[T any](pool *[]T, n, chunk int) []T {
+	if len(*pool) < n {
+		if n > chunk/2 {
+			return make([]T, n)
+		}
+		*pool = make([]T, chunk)
+	}
+	out := (*pool)[:n:n]
+	*pool = (*pool)[n:]
+	return out
+}
+
 // Assign the leftmost free code of each requested length in entry order.
-func (c *book) tree(length []int) bool {
+func (c *book) tree(length []byte, storage *bookStorage) bool {
 	// A complete prefix tree has one fewer internal nodes than leaves.
 	// Reserve once, using the actual population for sparse codebooks.
 	population := 0
@@ -93,10 +122,11 @@ func (c *book) tree(length []int) bool {
 	if population == 0 {
 		return false
 	}
-	c.nodes = make([][2]int, 1, population)
+	c.nodes = region(&storage.nodes, population, 2048)[:1]
 	var free [33]uint64
 	leaves := 0
-	for i, n := range length {
+	for i, width := range length {
+		n := int(width)
 		if n == 0 {
 			continue
 		}
@@ -122,14 +152,14 @@ func (c *book) tree(length []int) bool {
 		for k := n - 1; k >= 0; k-- {
 			bit := (code >> k) & 1
 			if k == 0 {
-				c.nodes[node][bit] = ^i
+				c.nodes[node][bit] = ^int32(i)
 				break
 			}
 			if c.nodes[node][bit] == 0 {
-				c.nodes[node][bit] = len(c.nodes)
-				c.nodes = append(c.nodes, [2]int{})
+				c.nodes[node][bit] = int32(len(c.nodes))
+				c.nodes = append(c.nodes, [2]int32{})
 			}
-			node = c.nodes[node][bit]
+			node = int(c.nodes[node][bit])
 		}
 	}
 	if leaves != 1 && free != [33]uint64{} {
@@ -138,7 +168,7 @@ func (c *book) tree(length []int) bool {
 	for key := range c.fast {
 		node := 0
 		for j := 0; j < 8; j++ {
-			node = c.nodes[node][(key>>j)&1]
+			node = int(c.nodes[node][(key>>j)&1])
 			if node <= 0 || j == 7 {
 				c.fast[key] = prefix{int32(node), uint8(j + 1)}
 				break
@@ -147,7 +177,7 @@ func (c *book) tree(length []int) bool {
 	}
 	return true
 }
-func (c *book) parse(b *cursor, budget *int) bool {
+func (c *book) parse(b *cursor, budget *int, storage *bookStorage) bool {
 	if b.read(24) != 0x564342 {
 		return false
 	}
@@ -157,7 +187,10 @@ func (c *book) parse(b *cursor, budget *int) bool {
 		return false
 	}
 	*budget -= n
-	length := make([]int, n)
+	if cap(storage.lengths) < n {
+		storage.lengths = make([]byte, n)
+	}
+	length := storage.lengths[:n]
 	if b.flag() {
 		width := b.read(5) + 1
 		for i := 0; i < n; width++ {
@@ -166,7 +199,7 @@ func (c *book) parse(b *cursor, budget *int) bool {
 				return false
 			}
 			for j := 0; j < count; j++ {
-				length[i] = width
+				length[i] = byte(width)
 				i++
 			}
 		}
@@ -177,11 +210,13 @@ func (c *book) parse(b *cursor, budget *int) bool {
 		}
 		for i := range length {
 			if !sparse || b.flag() {
-				length[i] = 1 + b.read(5)
+				length[i] = 1 + byte(b.read(5))
+			} else {
+				length[i] = 0
 			}
 		}
 	}
-	if b.bad || !c.tree(length) {
+	if b.bad || !c.tree(length, storage) {
 		return false
 	}
 	kind := b.read(4)
@@ -207,12 +242,27 @@ func (c *book) parse(b *cursor, budget *int) bool {
 	if count == 0 || count*width > len(b.data)*8-b.pos {
 		return false
 	}
-	raw := make([]int, count)
+	var small [256]uint16
+	raw := small[:]
+	if count > len(raw) {
+		raw = make([]uint16, count)
+	}
+	raw = raw[:count]
 	for i := range raw {
-		raw[i] = b.read(width)
+		raw[i] = uint16(b.read(width))
 	}
 	*budget -= n * c.dim
-	c.values = make([]float64, n*c.dim)
+	// Most residue books contain small exact integers. Bound every
+	// possible accumulated value before selecting the narrow layout.
+	bound := math.Abs(base) + math.Abs(delta)*float64((uint(1)<<width)-1)
+	if sequential {
+		bound *= float64(c.dim)
+	}
+	if math.Trunc(base) == base && math.Trunc(delta) == delta && bound <= 32767 {
+		c.integers = region(&storage.integers, n*c.dim, 8192)
+	} else {
+		c.values = make([]float64, n*c.dim)
+	}
 	for i := 0; i < n; i++ {
 		index := i
 		last := 0.
@@ -227,7 +277,11 @@ func (c *book) parse(b *cursor, budget *int) bool {
 			if math.IsInf(v, 0) || math.IsNaN(v) {
 				return false
 			}
-			c.values[k] = v
+			if c.integers != nil {
+				c.integers[k] = int16(v)
+			} else {
+				c.values[k] = v
+			}
 			if sequential {
 				last = v
 			}

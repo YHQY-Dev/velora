@@ -2,7 +2,6 @@ package vorbis
 
 import (
 	"math"
-	"sort"
 )
 
 type class struct {
@@ -54,9 +53,16 @@ func (f *floor) parse(b *cursor, books []book) error {
 	}
 	f.mult = b.read(2) + 1
 	width := b.read(4)
-	f.x = []int{0, 1 << width}
-	f.low = []int{0, 0}
-	f.high = []int{1, 1}
+	n := 2
+	for _, g := range f.groups {
+		n += f.classes[g].dim
+	}
+	if n > 65 {
+		return ErrInvalid
+	}
+	points := make([]int, 4*n)
+	f.x, f.low, f.high, f.order = points[:2:n], points[n:n+2:2*n], points[2*n:2*n+2:3*n], points[3*n:]
+	f.x[1], f.high[0], f.high[1] = 1<<width, 1, 1
 	for _, g := range f.groups {
 		for i := 0; i < f.classes[g].dim; i++ {
 			x := b.read(width)
@@ -80,11 +86,14 @@ func (f *floor) parse(b *cursor, books []book) error {
 	if b.bad || len(f.x) > 65 {
 		return ErrInvalid
 	}
-	f.order = make([]int, len(f.x))
-	for i := range f.order {
-		f.order[i] = i
+	for i, x := range f.x {
+		j := i
+		for j > 0 && f.x[f.order[j-1]] > x {
+			f.order[j] = f.order[j-1]
+			j--
+		}
+		f.order[j] = i
 	}
-	sort.Slice(f.order, func(i, j int) bool { return f.x[f.order[i]] < f.x[f.order[j]] })
 	return nil
 }
 

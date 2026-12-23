@@ -71,8 +71,8 @@ func (r *residue) decode(b *cursor, books []book, planes [][]float64, live []boo
 						if b.bad {
 							return
 						}
-						v := code.values[entry*code.dim:][:code.dim]
-						for l, value := range v {
+						for l := 0; l < code.dim; l++ {
+							value := code.value(entry*code.dim + l)
 							index := j*code.dim + l
 							if r.kind == 0 {
 								index = j + l*vectors

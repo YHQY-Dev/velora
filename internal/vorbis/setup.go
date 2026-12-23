@@ -24,12 +24,13 @@ func (r *residue) parse(b *cursor, books []book) bool {
 	if r.kind > 2 || r.master >= len(books) || r.end < r.start {
 		return false
 	}
-	mask := make([]int, r.classes)
+	var flags [64]byte
+	mask := flags[:r.classes]
 	r.books = make([][8]int, r.classes)
 	for i := range mask {
-		mask[i] = b.read(3)
+		mask[i] = byte(b.read(3))
 		if b.flag() {
-			mask[i] |= b.read(5) << 3
+			mask[i] |= byte(b.read(5)) << 3
 		}
 	}
 	for i, m := range mask {
@@ -37,7 +38,7 @@ func (r *residue) parse(b *cursor, books []book) bool {
 			k := -1
 			if m&(1<<j) != 0 {
 				k = b.read(8)
-				if k >= len(books) || len(books[k].values) == 0 {
+				if k >= len(books) || !books[k].hasValues() {
 					return false
 				}
 			}
@@ -92,8 +93,9 @@ func (d *Decoder) setup(data []byte) error {
 	b := &cursor{data: data}
 	budget := 4 << 20
 	d.books = make([]book, b.read(8)+1)
+	var storage bookStorage
 	for i := range d.books {
-		if !d.books[i].parse(b, &budget) {
+		if !d.books[i].parse(b, &budget, &storage) {
 			return ErrInvalid
 		}
 	}
