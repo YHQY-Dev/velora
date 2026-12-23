@@ -23,6 +23,38 @@ func silentWV() []byte {
 	le.PutUint32(p[28:], ^uint32(80))
 	return append(p, 5, 3, 0, 0, 0, 0, 0, 0, 10, 1, 7, 0)
 }
+func TestWavPackBlockSeek(t *testing.T) {
+	var file bytes.Buffer
+	file.WriteString("prefix")
+	for i := 0; i < 3; i++ {
+		block := silentWV()
+		binary.LittleEndian.PutUint32(block[12:], 12)
+		binary.LittleEndian.PutUint32(block[16:], uint32(i*4))
+		if i == 1 {
+			block[28] ^= 1
+		} // bad payload CRC, valid header
+		file.Write(block)
+	}
+	r := bytes.NewReader(file.Bytes())
+	r.Seek(6, io.SeekStart)
+	d, err := v.Open(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SeekFrame(d, 5); !errors.Is(err, v.ErrCorrupt) {
+		t.Fatal(err)
+	}
+	for _, target := range []int64{10, 12, 8, 9} {
+		if err := v.SeekFrame(d, target); err != nil {
+			t.Fatal(target, err)
+		}
+		p, err := io.ReadAll(d)
+		if err != nil || len(p) != int(12-target)*2 {
+			t.Fatal(target, len(p), err)
+		}
+	}
+}
+
 func TestWavePackBlock(t *testing.T) {
 	p := silentWV()
 	d, e := v.Open(bytes.NewReader(p))

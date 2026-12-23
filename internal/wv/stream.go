@@ -26,6 +26,8 @@ type Stream struct {
 	buf, pcm, data        []byte
 	err                   error
 	header                [32]byte
+	offset                int64 // relative byte offset of the next header
+	index                 *blockIndex
 }
 
 func Open(src io.Reader) (*Stream, error) {
@@ -57,7 +59,7 @@ func resize(p []byte, n int) []byte {
 	}
 	return p[:n]
 }
-func (s *Stream) next() error {
+func (s *Stream) readHeader() error {
 	if s.Rate != 0 && s.Frames >= 0 && s.position == s.Frames {
 		return io.EOF
 	}
@@ -99,6 +101,21 @@ func (s *Stream) next() error {
 	if flags&0x1800 != 0x1800 || flags&0x80000088 != 0 {
 		return unsupported
 	}
+	return nil
+}
+
+func (s *Stream) next() error {
+	if err := s.readHeader(); err != nil {
+		return err
+	}
+	return s.decodeBlock()
+}
+
+func (s *Stream) decodeBlock() error {
+	h := s.header[:]
+	size := int(le.Uint32(h[4:])) - 24
+	n := int(le.Uint32(h[20:]))
+	flags := le.Uint32(h[24:])
 	depth := 8 * (1 + int(flags&3))
 	ch := 2
 	if flags&4 != 0 {
@@ -127,7 +144,7 @@ func (s *Stream) next() error {
 	if e := b.decode(s.pcm, ch, depth); e != nil {
 		return e
 	}
-	s.position += int64(n)
+	s.advance()
 	s.data = s.pcm
 	return nil
 }

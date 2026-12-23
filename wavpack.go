@@ -16,8 +16,8 @@ func (d *wavpackStream) Info() StreamInfo {
 }
 
 // OpenWavPack opens a lossless integer WavPack stream.
-func OpenWavPack(src io.Reader) (Decoder, error) { return openWavPack(src, src, 0) }
-func openWavPack(src, original io.Reader, skip int64) (Decoder, error) {
+func OpenWavPack(src io.Reader) (Decoder, error) { return openWavPack(src, src, 0, options{}) }
+func openWavPack(src, original io.Reader, skip int64, o options) (Decoder, error) {
 	s, start := seekOrigin(original)
 	r, e := wv.Open(src)
 	if e != nil {
@@ -27,24 +27,15 @@ func openWavPack(src, original io.Reader, skip int64) (Decoder, error) {
 	if s == nil || start < skip {
 		return d, nil
 	}
+	r.EnableIndex(o.limits(128, 16))
 	return &positioned{Decoder: d, seek: func(n int64) error {
 		if n < 0 || n > 0xffffffff || d.Frames >= 0 && n > d.Frames {
 			return ErrFrameRange
 		}
-		if _, err := s.Seek(start-skip, io.SeekStart); err != nil {
-			return err
+		err := r.SeekFrame(s, start-skip, n)
+		if err == io.EOF {
+			return ErrFrameRange
 		}
-		next, err := wv.Open(s)
-		if err != nil {
-			return err
-		}
-		if _, err = io.CopyN(io.Discard, next, n*int64(d.Channels*d.Depth/8)); err != nil {
-			if err == io.EOF {
-				return ErrFrameRange
-			}
-			return err
-		}
-		d.Stream = next
-		return nil
+		return err
 	}}, nil
 }

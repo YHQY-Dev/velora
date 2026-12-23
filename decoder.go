@@ -95,7 +95,7 @@ func detect(src io.Reader, o options) (Decoder, error) {
 	case "MAC ":
 		return openAPE(input, original, 4)
 	case "wvpk":
-		return openWavPack(input, original, 4)
+		return openWavPack(input, original, 4, o)
 	case "OggS":
 		s, pos := seekOrigin(original)
 		return openOgg(input, s, pos-4)
