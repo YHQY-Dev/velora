@@ -1,5 +1,9 @@
 # MP3 decoding benchmarks
 
+See [P10 measurements](../../docs/performance.md) for the current amd64 S16 decoder against Velora `3aa5b4b` and the optimized go-mp3 fork, including 11 music excerpts. The following earlier comparison includes F32 and other Go decoders.
+
+## Historical comparison: `699dec7` vs `8b11b3d`
+
 Windows/amd64 · Intel Core i5-14600K · Go 1.27.0 · `-cpu=1`. Median of five runs, three full decodes per run. The order of the baseline, default and purego binaries alternated. Inputs are 30-second synthetic MP3s encoded with FFmpeg 9.0.2 and libmp3lame without Xing tags. Times include decoder construction and decoding from memory, not file I/O, encoding or playback.
 
 | Decoder / native output | Stereo 44.1 kHz CBR (ms) | B/op | allocs/op | Mono 48 kHz VBR (ms) | B/op | allocs/op |

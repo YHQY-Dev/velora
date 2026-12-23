@@ -1,5 +1,20 @@
 # Audio decoder measurements
 
+## P10: MP3 to S16LE on amd64
+
+Windows/amd64, i5-14600K, Go 1.27.0, `-cpu=1`. Median milliseconds per stream; lower is better. Five rounds rotated the starting decoder. Each measurement decoded the whole input eight times (once for the full song), including construction and draining a non-seekable memory stream to a reused buffer. File I/O and transcoding were outside timing. The external comparator is the **optimized go-mp3 fork**, not upstream v0.3.4.
+
+| Input | Velora `3aa5b4b` | go-mp3 `04b83ab` | Velora P10 | Time vs `3aa5b4b` | Time vs fork |
+|---|---:|---:|---:|---:|---:|
+| Stereo tones, 30 s, 44.1 kHz CBR | 10.047 | 9.872 | 7.321 | −27.1% | −25.8% |
+| Mono noise, 30 s, 48 kHz VBR | 7.656 | 6.048 | 5.210 | −31.9% | −13.9% |
+| 11 music excerpts, 30 s each, median | 15.122 | 12.384 | 10.466 | −30.8% | −15.5% |
+| Full stereo song, 9,584,893 bytes | 144.936 | 106.841 | 94.801 | −34.6% | −11.3% |
+
+The [synthetic commands](../benchmarks/mp3/README.md#reproduce) use FFmpeg and libmp3lame. Music excerpts used seconds 30–60 of 11 external FLAC files, encoded in memory at 44.1 kHz stereo, 192 kb/s, without Xing or ID3v2. Each decoder returned 2,649,600 samples per excerpt. P10 took 10.153–11.177 ms and beat the fork on all 11. The 11 ms goal applies to the median, not every track. The full-song median is close to the 95 ms target and can cross it between runs. No music files are distributed.
+
+The fork expands mono to stereo and does not apply the same gapless trimming (21,134,592 samples vs Velora's 21,128,792 on the full song). These are native S16 API timings, not claims of identical output across projects. Velora's PCM matched `3aa5b4b` byte for byte on the two synthetic inputs, all 11 excerpts and the song. P10 uses BMI1/BMI2 prefix plans and AVX2/FMA when supported. The 29 primary plans use 464 KiB in total, plus secondary tables and a 16 KiB pair-value table. Shared initialization is excluded from per-stream allocations (41,024 B, 3 allocations for the synthetic streams). These figures do not predict ARM64 performance.
+
 ## P9: Vorbis
 
 Windows/amd64, Go 1.27.0, Core i5-14600K. Five alternating pairs, single CPU, 400 ms per case. The baseline is the initial local P8 implementation (not `699dec7`, which predates Vorbis). The candidate uses an N/2 complex FFT instead of a zero-padded 2N transform, preallocated code trees and eight-bit prefix lookups. Both runs include setup and full S16 decoding of 30 seconds encoded with libvorbis quality 5.
