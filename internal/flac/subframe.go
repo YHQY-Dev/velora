@@ -1,0 +1,144 @@
+package flac
+
+// The side channel can be 33 bits. Check each predicted value before it
+// participates in further predictions, keeping the accumulator within int64.
+func fits(v int64, width int) bool {
+	limit := int64(1) << (width - 1)
+	return v >= -limit && v < limit
+}
+
+func (b *bitReader) subframe(out []int64, width int) error {
+	tag := b.take(8)
+	if b.err != nil {
+		return b.err
+	}
+	if tag&128 != 0 {
+		return ErrInvalid
+	}
+	wasted := 0
+	if tag&1 != 0 {
+		wasted = 1 + int(b.unary(uint64(width-1)))
+		if b.err != nil {
+			return b.err
+		}
+		width -= wasted
+		if width < 1 {
+			return ErrInvalid
+		}
+	}
+	kind := int(tag >> 1)
+	switch {
+	case kind == 0:
+		v := b.signed(width)
+		for i := range out {
+			out[i] = v
+		}
+	case kind == 1:
+		for i := range out {
+			out[i] = b.signed(width)
+		}
+	case kind >= 8 && kind <= 12 || kind >= 32:
+		if err := b.predict(out, width, kind); err != nil {
+			return err
+		}
+	default:
+		return ErrInvalid
+	}
+	if b.err != nil {
+		return b.err
+	}
+	if wasted != 0 {
+		for i := range out {
+			out[i] <<= wasted
+		}
+	}
+	return nil
+}
+
+var fixed = [5][4]int64{{}, {1}, {2, -1}, {3, -3, 1}, {4, -6, 4, -1}}
+
+func (b *bitReader) predict(out []int64, width, kind int) error {
+	order := kind - 8
+	if kind >= 32 {
+		order = kind - 31
+	}
+	if order >= len(out) {
+		return ErrInvalid
+	}
+	for i := 0; i < order; i++ {
+		out[i] = b.signed(width)
+	}
+	var coeff [32]int64
+	var shift int64
+	if kind < 32 {
+		copy(coeff[:], fixed[order][:])
+	} else {
+		precision := int(b.take(4)) + 1
+		shift = b.signed(5)
+		if b.err != nil {
+			return b.err
+		}
+		if precision == 16 || shift < 0 {
+			return ErrInvalid
+		}
+		for i := 0; i < order; i++ {
+			coeff[i] = b.signed(precision)
+		}
+	}
+	if err := b.residuals(out, order); err != nil {
+		return err
+	}
+	for i := order; i < len(out); i++ {
+		var sum int64
+		for j := 0; j < order; j++ {
+			sum += coeff[j] * out[i-j-1]
+		}
+		out[i] += sum >> shift
+		if !fits(out[i], width) {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+
+// The first partition excludes the predictor's warm-up samples. Escape
+// partitions contain signed, fixed-width values, including zero-bit runs.
+func (b *bitReader) residuals(out []int64, order int) error {
+	method := int(b.take(2))
+	parts := 1 << b.take(4)
+	if b.err != nil {
+		return b.err
+	}
+	span := len(out) / parts
+	if method > 1 || span <= order || len(out)%parts != 0 {
+		return ErrInvalid
+	}
+	paramBits := 4 + method
+	start := order
+	for end := span; end <= len(out); end += span {
+		k := int(b.take(paramBits))
+		if k == (1<<paramBits)-1 {
+			width := int(b.take(5))
+			for i := start; i < end; i++ {
+				out[i] = b.signed(width)
+			}
+		} else {
+			for i := start; i < end; i++ {
+				q := b.unary(0xffffffff >> k)
+				u := q<<k | b.take(k)
+				if b.err != nil {
+					return b.err
+				}
+				if u == 0xffffffff {
+					return ErrInvalid
+				}
+				out[i] = int64(u>>1) ^ -int64(u&1)
+			}
+		}
+		if b.err != nil {
+			return b.err
+		}
+		start = end
+	}
+	return nil
+}

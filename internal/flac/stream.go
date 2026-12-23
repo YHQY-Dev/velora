@@ -1,0 +1,178 @@
+// Package flac implements native FLAC decoding as specified by RFC 9639.
+package flac
+
+import (
+	"bufio"
+	"encoding/binary"
+	"errors"
+	"io"
+)
+
+var (
+	ErrInvalid     = errors.New("velora: invalid FLAC stream")
+	ErrUnsupported = errors.New("velora: unsupported FLAC format")
+)
+
+type Reader struct {
+	Rate, Channels, Depth  int
+	src                    *bufio.Reader
+	minBlock, maxBlock     int
+	total, decoded, frames uint64
+	variable, short        bool
+	samples                []int64
+	pcm                    []byte
+	pending                []byte
+	terminal               error
+}
+
+func truncated(err error) error {
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// Open parses STREAMINFO and skips other metadata without allocating space
+// for pictures or comments. PCM buffers are allocated only after a valid header.
+func Open(src io.Reader) (*Reader, error) {
+	var h [42]byte
+	if _, err := io.ReadFull(src, h[:]); err != nil {
+		return nil, truncated(err)
+	}
+	if string(h[:4]) != "fLaC" || binary.BigEndian.Uint32(h[4:])&0x7fffffff != 34 {
+		return nil, ErrInvalid
+	}
+	info := binary.BigEndian.Uint64(h[18:26])
+	r := &Reader{
+		Rate:     int(info >> 44),
+		Channels: int(info>>41&7) + 1,
+		Depth:    int(info>>36&31) + 1,
+		total:    info & ((1 << 36) - 1),
+		minBlock: int(binary.BigEndian.Uint16(h[8:])),
+		maxBlock: int(binary.BigEndian.Uint16(h[10:])),
+	}
+	if r.minBlock < 16 || r.maxBlock < r.minBlock || r.Depth < 4 {
+		return nil, ErrInvalid
+	}
+	if r.Depth%8 != 0 || r.Rate == 0 {
+		return nil, ErrUnsupported
+	}
+	for last := h[4]&128 != 0; !last; {
+		if _, err := io.ReadFull(src, h[:4]); err != nil {
+			return nil, truncated(err)
+		}
+		kind := h[0] & 127
+		if kind == 0 || kind == 127 {
+			return nil, ErrInvalid
+		}
+		last = h[0]&128 != 0
+		size := binary.BigEndian.Uint32(h[:4]) & 0xffffff
+		if _, err := io.CopyN(io.Discard, src, int64(size)); err != nil {
+			return nil, truncated(err)
+		}
+	}
+	r.src = bufio.NewReaderSize(src, 16384)
+	return r, nil
+}
+
+func (r *Reader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if r.terminal != nil {
+		return 0, r.terminal
+	}
+	if len(r.pending) == 0 {
+		if err := r.next(); err != nil {
+			r.terminal = err
+			return 0, err
+		}
+	}
+	n := copy(p, r.pending)
+	r.pending = r.pending[n:]
+	return n, nil
+}
+
+func (r *Reader) next() error {
+	if _, err := r.src.Peek(1); err != nil {
+		if err == io.EOF && (r.frames == 0 || r.total != 0 && r.decoded != r.total) {
+			return io.ErrUnexpectedEOF
+		}
+		return err
+	}
+	if r.short {
+		return ErrInvalid
+	}
+	b := bitReader{src: r.src}
+	n, layout, err := r.header(&b)
+	if err != nil {
+		return err
+	}
+	if n > r.maxBlock || (r.total != 0 && r.decoded+uint64(n) > r.total) {
+		return ErrInvalid
+	}
+	if r.samples == nil {
+		r.samples = make([]int64, r.maxBlock*r.Channels)
+		r.pcm = make([]byte, len(r.samples)*(r.Depth/8))
+	}
+	for c := 0; c < r.Channels; c++ {
+		width := r.Depth
+		if ((layout == 8 || layout == 10) && c == 1) || (layout == 9 && c == 0) {
+			width++
+		}
+		if err := b.subframe(r.samples[c*n:(c+1)*n], width); err != nil {
+			return err
+		}
+	}
+	if b.take(b.left) != 0 {
+		return ErrInvalid
+	}
+	b.take(16)
+	if b.err != nil {
+		return b.err
+	}
+	if b.crc != 0 {
+		return ErrInvalid
+	}
+	if err := r.interleave(n, layout); err != nil {
+		return err
+	}
+	r.decoded += uint64(n)
+	r.frames++
+	r.short = n < r.minBlock || (!r.variable && n < r.maxBlock)
+	r.pending = r.pcm[:n*r.Channels*(r.Depth/8)]
+	return nil
+}
+
+func (r *Reader) interleave(n, layout int) error {
+	// RFC 9639 §4.2: restore the omitted low bit of mid from side parity.
+	for i := 0; layout >= 8 && i < n; i++ {
+		a, b := r.samples[i], r.samples[n+i]
+		switch layout {
+		case 8:
+			r.samples[n+i] = a - b
+		case 9:
+			r.samples[i] = a + b
+		case 10:
+			right := a - (b >> 1)
+			r.samples[i], r.samples[n+i] = right+b, right
+		}
+	}
+	pos := 0
+	for i := 0; i < n; i++ {
+		for c := 0; c < r.Channels; c++ {
+			v := r.samples[c*n+i]
+			if !fits(v, r.Depth) {
+				return ErrInvalid
+			}
+			if r.Depth == 8 {
+				v += 128
+			}
+			for shift := 0; shift < r.Depth; shift += 8 {
+				r.pcm[pos] = byte(v >> shift)
+				pos++
+			}
+		}
+	}
+	return nil
+}
