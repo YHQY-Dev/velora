@@ -4,7 +4,7 @@
 
 Velora is a Go audio decoding library in early development. Its goal is to read audio from files and streams and deliver PCM to applications without requiring CGO or an audio device.
 
-`velora.Open(src)` detects RIFF/WAVE, native FLAC, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A detection requires random access. No file extension or seeking is required. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
+`velora.Open(src)` detects AIFF/AIFF-C, RIFF/WAVE, native FLAC, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A detection requires random access. No file extension or seeking is required. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
 
 ```go
 // src is an io.Reader; dst is an io.Writer that accepts raw PCM.
@@ -19,6 +19,7 @@ return err
 
 PCM is interleaved at the original rate and channel count. WAVE and FLAC retain their bit depth. Eight-bit samples are unsigned; 16-, 24- and 32-bit samples are signed little-endian integers. The caller owns the input stream.
 
+- **AIFF / AIFF-C**: `OpenAIFF` reads integer samples up to 32 bits, including `NONE` and `sowt`, with integral rates and COMM before SSND. Output is byte-aligned; `Info()` reports the valid source depth.
 - **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) integer PCM preserves container width and channel order. Float WAVE is not supported.
 - **FLAC**: [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639), 1–8 channels, constant, verbatim, fixed and LPC subframes. Checks CRC-8 and CRC-16 before releasing each frame. For a separate full-stream MD5 check, call `velora.VerifyFLAC(src)` from the beginning. A missing checksum returns `ErrNoFLACDigest`.
 - **MP3 (experimental)**: MPEG-1/2/2.5 Layer III at nine rates from 8 to 48 kHz, mono, stereo, mid/side and intensity stereo, CBR or VBR, S16LE output. Call `Metadata()` on the decoder returned by `OpenMP3` for Xing, Info or VBRI frame and byte counts. Valid LAME or compatible tags enable gapless trimming. No free format or CRC verification.
@@ -35,9 +36,24 @@ The [resource and accuracy report](docs/performance.md) distinguishes cumulative
 
 The [six-format comparison](benchmarks/audio/README.md) covers full decode, first output, allocations, seeking and FFmpeg checks. The paired 30-second stereo AAC-LC benchmark took **16.13 ms**; in the earlier auto-detected comparison AAC was still substantially slower than gen2brain/aac.
 
-On seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC and MP3 build sparse indexes while decoding, so the first forward seek can require decoding all preceding frames. MP3 positions start at the first sample after trimming. Vorbis, Opus and AAC-LC keep up to 64 checkpoints. A first seek into unvisited audio still requires sequential decoding. See [seek and accuracy measurements](docs/performance.md).
+On seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC and MP3 build sparse indexes while decoding, so the first forward seek can require decoding all preceding frames. MP3 positions start at the first sample after trimming. The default policy keeps up to 64 Vorbis or AAC checkpoints and 18 for Opus. A first seek into unvisited audio still requires sequential decoding. See [seek and accuracy measurements](docs/performance.md).
 
-For floating-point audio, use `d, err := velora.OpenMP3Float32(src)`. Its `Read([]float32)` returns a count of interleaved samples, not bytes. Full scale is 1; peaks are not clipped. Check for `velora.SeekableFloatMP3` before seeking.
+## Float output, seeking and tags
+
+`OpenFloat32` works across all supported formats. `Read` counts interleaved samples, not bytes or frames. Full scale is 1. Lossy decoders bypass S16 rounding and clipping; float32 may not preserve every low bit of 32-bit integer sources. Use `Open` for exact integer samples.
+
+```go
+d, err := velora.OpenFloat32(src, velora.WithSeekPolicy(velora.SeekBalanced))
+if err != nil { return err }
+info := d.Info()
+if duration, known := info.Duration(); known { fmt.Println(duration) }
+buf := make([]float32, 4096)
+n, err := d.Read(buf) // process buf[:n] even when err != nil
+```
+
+`Info()` describes the input; `TotalFrames == -1` means unknown, not empty. Neither entry point scans the audio for duration. `velora.SeekFrame(d, frame)` supports both APIs, returning `ErrNotSeekable` if unavailable. Policies are `SeekDisabled`, `SeekLowMemory`, `SeekBalanced` (default) and `SeekFast`. `WithIndexBudget(bytes)` is a positive checkpoint target, not a total memory cap. Use `errors.Is` with `ErrUnknownFormat`, `ErrUnsupported`, `ErrCorrupt`, `ErrTruncated` or `ErrFrameRange`. See [API contracts](docs/api.md).
+
+For optional descriptive tags, import `github.com/YHQY-Dev/velora/metadata` and call `tags, err := metadata.Read(file)` before opening a decoder. It restores the cursor and returns encoded cover bytes, lyrics and ReplayGain text without applying gain.
 
 On an i5-14600K, decoding 30 seconds of synthetic MP3 to S16LE took **7.35 ms** for stereo CBR and **5.26 ms** for mono VBR, with 3 heap allocations per non-seekable synthetic stream. In the earlier P10 run across 11 thirty-second music excerpts, [median decode time](docs/performance.md) was **10.47 ms**, down **30.8%** from `3aa5b4b` and **15.5%** from the optimized go-mp3 fork `04b83ab`. See [Go decoder comparisons, FFmpeg checks and known differences](benchmarks/mp3/README.md).
 

@@ -4,7 +4,7 @@
 
 Velora 是一个开发中的 Go 音频解码库。目标是从文件或网络流读取音频，向应用程序提供 PCM 数据，不依赖 CGO 或音频设备。
 
-`velora.Open(src)` 根据文件头识别 RIFF/WAVE、原生 FLAC、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus，不需要文件扩展名或可跳转的输入源。自动识别 M4A 需要随机访问。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
+`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/WAVE、原生 FLAC、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus，不需要文件扩展名或可跳转的输入源。自动识别 M4A 需要随机访问。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
 
 ```go
 // src 为 io.Reader，dst 为接收原始 PCM 的 io.Writer。
@@ -19,6 +19,7 @@ return err
 
 输出保留采样率和声道数，按声道交错排列。WAVE 和 FLAC 还保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
 
+- **AIFF / AIFF-C**：`OpenAIFF` 支持最高 32 位整数 PCM，包括 `NONE` 和 `sowt`。要求整数采样率且 COMM 位于 SSND 前。输出按字节对齐，`Info()` 提供源文件的有效位深。
 - **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。不支持浮点 WAVE。
 - **FLAC**：依据 [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639) 实现，支持 1～8 声道、恒定值、原始采样、固定预测和 LPC。逐帧验证 CRC-8 和 CRC-16。如需额外校验整个音频流的 MD5，可从文件开头调用 `velora.VerifyFLAC(src)`；未提供摘要时返回 `ErrNoFLACDigest`。
 - **MP3（实验性）**：支持 MPEG-1/2/2.5 Layer III 的 9 种采样率（8～48 kHz），单声道、立体声、中侧与强度立体声，CBR 和 VBR，输出有符号 S16LE。`OpenMP3` 返回的解码器可通过 `Metadata()` 读取 Xing、Info 或 VBRI 的帧数和字节数。有效的 LAME 或兼容标签会触发无缝裁剪。暂不支持自由码率和 CRC 校验。
@@ -36,9 +37,24 @@ return err
 
 [六种格式横向测试](benchmarks/audio/README.md)涵盖完整解码、首次输出、内存分配、定位和 FFmpeg 校验。配对测试中，解码 30 秒立体声合成 AAC-LC 耗时 **16.13 ms**；在此前的统一入口对比中，AAC 仍明显慢于 gen2brain/aac。
 
-输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；FLAC 和 MP3 边解码边建立稀疏索引，首次向前跳转可能需要解码此前的所有帧。MP3 从裁剪后第一个采样帧开始计数。Vorbis、Opus 和 AAC-LC 最多保留 64 个解码状态检查点，首次跳到未解码区间仍需顺序解码。详见[定位和精度实测](docs/performance.md)。
+输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；FLAC 和 MP3 边解码边建立稀疏索引，首次向前跳转可能需要解码此前的所有帧。MP3 从裁剪后第一个采样帧开始计数。默认策略下 Vorbis 和 AAC 最多保留 64 个检查点，Opus 最多保留 18 个，首次跳到未解码区间仍需顺序解码。详见[定位和精度实测](docs/performance.md)。
 
-需要浮点音频时，使用 `d, err := velora.OpenMP3Float32(src)`。`Read([]float32)` 返回交错排列的采样值个数，不是字节数。满幅值为 1，超出范围的峰值不裁剪。跳转前请判断解码器是否实现 `velora.SeekableFloatMP3`。
+## 浮点输出、定位和标签
+
+`OpenFloat32` 支持所有已支持格式。`Read` 返回交错采样值个数，不是字节数或采样帧数。满幅值为 1。有损格式直接输出量化前的浮点采样，不经过 S16 舍入或裁剪。Float32 无法保留所有 32 位整数的低位，需要逐位无损时使用 `Open`。
+
+```go
+d, err := velora.OpenFloat32(src, velora.WithSeekPolicy(velora.SeekBalanced))
+if err != nil { return err }
+info := d.Info()
+if duration, known := info.Duration(); known { fmt.Println(duration) }
+buf := make([]float32, 4096)
+n, err := d.Read(buf) // 即使 err 非空，也要先处理 buf[:n]
+```
+
+`Info()` 描述输入流。`TotalFrames == -1` 表示未知，不是空文件。两个入口都不会为了获取时长扫描全部音频。两种解码器都可调用 `velora.SeekFrame(d, frame)`，不可定位时返回 `ErrNotSeekable`。策略包括 `SeekDisabled`、`SeekLowMemory`、`SeekBalanced`（默认）和 `SeekFast`。`WithIndexBudget(bytes)` 为检查点设置正数预算目标，不是进程内存上限。使用 `errors.Is` 匹配 `ErrUnknownFormat`、`ErrUnsupported`、`ErrCorrupt`、`ErrTruncated` 或 `ErrFrameRange`。详见 [API 约定](docs/api.md)。
+
+需要描述性标签时，单独导入 `github.com/YHQY-Dev/velora/metadata`，打开解码器前调用 `tags, err := metadata.Read(file)`。读取后恢复文件位置，返回封面编码数据、歌词和 ReplayGain 文本，不自动调整音量。
 
 在 i5-14600K 上，将 30 秒合成 MP3 解码为 S16LE，立体声 CBR 耗时 **7.35 ms**，单声道 VBR 耗时 **5.26 ms**，每个不可跳转的合成音频流有 3 次堆分配。此前 P10 测试中，11 段 30 秒真实音乐的[解码耗时中位数](docs/performance.md)为 **10.47 ms**，比 `3aa5b4b` 降低 **30.8%**，比同轮测试的 go-mp3 优化分支 `04b83ab` 降低 **15.5%**。参见 [Go 解码器对比、FFmpeg 验证和已知差异](benchmarks/mp3/README.md)。
 

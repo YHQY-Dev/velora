@@ -1,0 +1,45 @@
+# Decoder contracts
+
+## Ownership and output
+
+`Open` and `OpenFloat32` start at the current input position and never close the input. Give each live decoder an independent cursor. Serialize calls on a single decoder. M4A detection needs a seekable `io.ReaderAt` even with `SeekDisabled`, because demuxing requires random access. Format-specific constructors bypass signature detection. `Open` now accepts variadic options; when passing it to a function expecting a single-argument function, use a closure.
+
+| Operation | Unit | Notes |
+|---|---|---|
+| `Decoder.Read([]byte)` | bytes | Interleaved U8 or signed little-endian 16/24/32-bit PCM. `Format()` describes these bytes. |
+| `FloatDecoder.Read([]float32)` | samples | Interleaved, full scale 1. No normalization based on measured peaks, no automatic ReplayGain. |
+| `SeekFrame(n)` | frames | Frame zero is the first playable sample in each channel. The exact end is valid. |
+| `Info().TotalFrames` | frames | Negative when unknown. `Duration()` returns `(0,false)` for unknown or unrepresentable lengths. |
+
+Always process the returned prefix before handling an error. Either output may end a read partway through a frame. For stereo, a float read returning 5 values yields two complete frames and the left sample of the next one. Do not discard that sample. A failed seek can move the source; seek again to a known valid frame or reopen before continuing.
+
+`Info()` describes the source, not the output. A zero source bit depth denotes a lossy stream. Ogg reports the current link's codec; chained links must keep sample rate and channel count. MP3 only exposes a duration here when the decoder knows its playable bounds. AAC in ADTS has no edit list. Unknown lengths do not cause a scan.
+
+WAVE, FLAC and AIFF convert integer values directly to float32. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. Lossy codecs convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
+
+## Positioning
+
+`SeekFrame(d, n)` works with either decoder family. For repeated calls, callers can assert `SeekableDecoder` or `SeekableFloatDecoder` directly. A pipe is never made seekable by buffering the whole stream. WAVE and AIFF seek directly. Other formats decode forward from a preceding checkpoint; even `SeekFast` can require replay from the beginning. The same policy applies to both outputs.
+
+| Policy | Initial spacing relative to balanced | Checkpoint limit relative to balanced |
+|---|---:|---:|
+| `SeekDisabled` | no indexing | none |
+| `SeekLowMemory` | 4× | roughly ¼ |
+| `SeekBalanced` | 1× | 1× |
+| `SeekFast` | ¼× | 4× |
+
+Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC 64, Opus 18. The index is built lazily. Long streams discard alternate entries and double the spacing. Ogg needs a suitable page boundary; the nominal spacing is not a latency guarantee.
+
+`WithIndexBudget(n)` reduces the count using estimated bytes per entry, rounded down to an even limit. A very small budget leaves only the origin or replay. It does not reserve memory or cap process RSS. Required codec history, sample tables, buffers, the initial state and allocator overhead are separate. Invalid options fail before consuming the source.
+
+## Errors and tags
+
+Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported` a recognized but unsupported feature, `ErrCorrupt` invalid encoded structure, `ErrTruncated` an unexpected end (`io.ErrUnexpectedEOF`). Format-specific sentinels remain available. `io.EOF` is the normal end. `ErrFrameRange` and `ErrNotSeekable` are distinct. Underlying I/O failures need not belong to a codec category.
+
+`metadata.Read(io.ReadSeeker)` reads from byte zero and attempts to restore the cursor even after failure. Call it separately, not concurrently with decoding. A supported but untagged file returns empty tags. The parser handles common ID3v1/v2.2–2.4 frames, FLAC pictures and comments, the first Ogg link's Vorbis/Opus comments, RIFF INFO, AIFF text and embedded ID3, and iTunes-style MP4 `ilst` fields. It does not decrypt or decompress ID3 frames or fetch external artwork. The first nonempty field wins; front artwork takes priority. Cover bytes are encoded data and untrusted. ReplayGain fields are strings, not an instruction to change playback volume. Parsing uses a 32 MiB input budget plus structural limits, not a decoded-image memory guarantee.
+
+## Verification and release scope
+
+`FFMPEG=ffmpeg go test -count=1 ./...` generates files for integer/float agreement, exact float seeks and tag interoperability. `go test -tags purego ./...` exercises scalar paths. [AIFF specification references](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/AIFF/AIFF.html) describe the COMM and SSND conventions. The streaming reader requires COMM before SSND and accepts integer rates only. Floating-point input is distinct from floating-point output.
+
+Before a stable release: verify native ARM64, race checks, extended playback and independent conformance vectors. ALAC, APE and WavPack are not supported. Do not infer support for a codec from a container or from successful tag parsing.
