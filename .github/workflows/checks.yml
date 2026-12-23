@@ -11,21 +11,21 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          # Immutable v1.0.0-rc.1 baseline, not the moving base branch.
-          ref: 08e375bb654218b48af84a942fb6ece49c37eaa0
+          # Immutable v1.0.0 baseline.
+          ref: c38d2ae80ed9b94d82f1a03aa452f0180ef9170b
           path: .api-baseline
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: stable
           cache: false
-      - name: Reject public API changes during the release freeze
+      - name: Reject incompatible changes to the stable Go API
         run: |
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
           module=github.com/YHQY-Dev/velora
           (cd .api-baseline && apidiff -m -w "$RUNNER_TEMP/before" "$module")
           apidiff -m -w "$RUNNER_TEMP/after" "$module"
-          apidiff -m "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" > "$RUNNER_TEMP/changes"
+          apidiff -m -incompatible "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" > "$RUNNER_TEMP/changes"
           cat "$RUNNER_TEMP/changes"
           test ! -s "$RUNNER_TEMP/changes"
   check:
