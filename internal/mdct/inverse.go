@@ -1,0 +1,112 @@
+// Package mdct provides an unnormalized inverse modified cosine transform.
+package mdct
+
+import (
+	"math"
+	"math/bits"
+	"math/cmplx"
+)
+
+// Plan owns its scratch space. Use one per stream and block size.
+type Plan struct {
+	roots, twist, work []complex128
+	order              []int
+	phase              []complex128
+}
+
+// New prepares a transform of n spectral bins, a power of two >= 4 or 120, 240, 480, 960.
+func New(n int) *Plan {
+	m := n / 2
+	p := &Plan{roots: make([]complex128, m), twist: make([]complex128, m), work: make([]complex128, m), order: make([]int, m)}
+	span := m
+	if m%15 == 0 {
+		span = m / 15
+		p.phase = make([]complex128, m)
+		for i := range p.phase {
+			p.phase[i] = cmplx.Rect(1, 2*math.Pi*float64(i)/float64(m))
+		}
+	}
+	for j := 0; j < m; j++ {
+		block := 0
+		if p.phase != nil {
+			block = j%5*3 + j%15/5
+		}
+		p.order[j] = block*span + int(bits.Reverse(uint(j/(m/span)))>>(bits.UintSize-bits.Len(uint(span-1))))
+		p.twist[j] = cmplx.Rect(1, math.Pi/float64(n)*(float64(j)+.125))
+	}
+	// Contiguous stage roots avoid strided loads in the butterfly loop.
+	for h := 1; h < span; h *= 2 {
+		for j := 0; j < h; j++ {
+			p.roots[h+j] = cmplx.Rect(1, math.Pi*float64(j)/float64(h))
+		}
+	}
+	return p
+}
+
+// CELT sizes leave factors of three and five after radix two. Rotate
+// each input once and share symmetric sums between conjugate roots.
+func (p *Plan) combine(h int) {
+	w, r := p.work, p.phase
+	for base := 0; base < len(w); base += 3 * h {
+		for j := 0; j < h; j++ {
+			i := base + j
+			a, b, c := w[i], w[i+h]*r[5*j], w[i+2*h]*r[10*j]
+			sum := b + c
+			u, v := a-.5*sum, .8660254037844386i*(b-c)
+			w[i], w[i+h], w[i+2*h] = a+sum, u+v, u-v
+		}
+	}
+	h *= 3
+	for i := 0; i < h; i++ {
+		a, b, c, d, e := w[i], w[i+h]*r[i], w[i+2*h]*r[2*i], w[i+3*h]*r[3*i], w[i+4*h]*r[4*i]
+		s, t := b+e, c+d
+		u, v := b-e, c-d
+		const c1, c2 = .30901699437494745, -.80901699437494745
+		const s1, s2 = .9510565162951535i, .5877852522924731i
+		x, y := a+c1*s+c2*t, a+c2*s+c1*t
+		z, q := s1*u+s2*v, s2*u-s1*v
+		w[i], w[i+h], w[i+2*h], w[i+3*h], w[i+4*h] = a+s+t, x+z, y+q, y-q, x-z
+	}
+}
+
+func (p *Plan) Inverse(in, out []float64) {
+	// Pair even and reversed odd inputs. The real and imaginary parts of
+	// the rotated FFT give the even and reversed odd DCT-IV coefficients.
+	w := p.work
+	m := len(w)
+	n := 2 * m
+	for i, j := range p.order {
+		w[j] = complex(in[2*i], -in[n-1-2*i]) * p.twist[i]
+	}
+	span := m
+	if p.phase != nil {
+		span /= 15
+	}
+	for h := 1; h < span; h *= 2 {
+		roots := p.roots[h : 2*h]
+		if h >= 2 && accelerated {
+			stage(&w[0], &roots[0], h, m)
+			continue
+		}
+		for base := 0; base < m; base += 2 * h {
+			a, b := w[base:base+h], w[base+h:base+2*h]
+			for j, r := range roots {
+				x, y := a[j], b[j]*r
+				a[j], b[j] = x+y, x-y
+			}
+		}
+	}
+	if p.phase != nil {
+		p.combine(span)
+	}
+	// Place the negated, reversed DCT in the middle, then reflect its ends.
+	for i, x := range w {
+		v := x * p.twist[i]
+		out[m+n-1-2*i] = -real(v)
+		out[m+2*i] = -imag(v)
+	}
+	for i := 0; i < m; i++ {
+		out[i] = -out[n-1-i]
+		out[2*n-1-i] = out[n+i]
+	}
+}

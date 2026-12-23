@@ -1,0 +1,37 @@
+//go:build !purego
+
+#include "textflag.h"
+
+TEXT ·stage(SB),NOSPLIT,$0-32
+ MOVQ work+0(FP), AX
+ MOVQ roots+8(FP), SI
+ MOVQ h+16(FP), CX
+ SHLQ $4, CX
+ MOVQ m+24(FP), DX
+ SHLQ $4, DX
+ ADDQ AX, DX
+group:
+ LEAQ (AX)(CX*1), BX
+ XORQ DI, DI
+pair:
+ VMOVUPD (BX)(DI*1), Y0
+ VMOVUPD (SI)(DI*1), Y1
+ VMOVDDUP Y0, Y2
+ VPERMILPD $15, Y0, Y3
+ VPERMILPD $5, Y1, Y4
+ VMULPD Y1, Y2, Y2
+ VMULPD Y4, Y3, Y3
+ VADDSUBPD Y3, Y2, Y2
+ VMOVUPD (AX)(DI*1), Y0
+ VADDPD Y2, Y0, Y1
+ VSUBPD Y2, Y0, Y3
+ VMOVUPD Y1, (AX)(DI*1)
+ VMOVUPD Y3, (BX)(DI*1)
+ ADDQ $32, DI
+ CMPQ DI, CX
+ JB pair
+ LEAQ (BX)(CX*1), AX
+ CMPQ AX, DX
+ JB group
+ VZEROUPPER
+ RET
