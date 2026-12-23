@@ -28,9 +28,9 @@ WAVE、FLAC 和 MP3 输入可跳转时，先用 `s, ok := d.(velora.SeekableDeco
 
 需要浮点音频时，使用 `d, err := velora.OpenMP3Float32(src)`。`Read([]float32)` 返回交错排列的采样值个数，不是字节数。满幅值为 1，超出范围的峰值不裁剪。跳转前请判断解码器是否实现 `velora.SeekableFloatMP3`。
 
-在 i5-14600K 上，将 30 秒合成 MP3 解码为 S16LE，立体声 CBR 耗时 **14.56 ms**，单声道 VBR 耗时 **9.99 ms**。吞吐量分别为 `3f77e9b` 的 **1.77 倍和 1.94 倍**，每次完整解码不可跳转的流仅需 4 次堆分配，上一版为 6 次。参见 [Go 解码器对比、FFmpeg 验证和已知差异](benchmarks/mp3/README.md)。
+在 i5-14600K 上，将 30 秒合成 MP3 解码为 S16LE，立体声 CBR 耗时 **10.12 ms**，单声道 VBR 耗时 **7.74 ms**。吞吐量分别为 `8b11b3d` 的 **1.49 倍和 1.29 倍**，每次完整解码不可跳转的流仅需 3 次堆分配，上一版为 4 次。参见 [Go 解码器对比、FFmpeg 验证和已知差异](benchmarks/mp3/README.md)。
 
-在 i5-14600K 上测试三首立体声 FLAC，优化后解码速度为 `befd2d3` 的 **1.89～2.16 倍**。其他 Go 解码器对比、FFmpeg 命令行参考值和复现方法见[基准说明](benchmarks/flac/README.md)。
+在 i5-14600K 上测试三首立体声 FLAC，优化后解码速度为 `8b11b3d` 的 **1.27～1.32 倍**。其他 Go 解码器对比、FFmpeg 命令行参考值和复现方法见[基准说明](benchmarks/flac/README.md)。
 
 ## 本地开发
 

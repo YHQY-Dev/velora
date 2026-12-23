@@ -28,9 +28,9 @@ For WAVE, FLAC and MP3 on seekable input, use `s, ok := d.(velora.SeekableDecode
 
 For floating-point audio, use `d, err := velora.OpenMP3Float32(src)`. Its `Read([]float32)` returns a count of interleaved samples, not bytes. Full scale is 1; peaks are not clipped. Check for `velora.SeekableFloatMP3` before seeking.
 
-On an i5-14600K, decoding 30 seconds of synthetic MP3 to S16LE took **14.56 ms** for stereo CBR and **9.99 ms** for mono VBR. That is **1.77× and 1.94×** the throughput of `3f77e9b`, with 4 instead of 6 heap allocations per non-seekable stream. See [Go decoder comparisons, FFmpeg checks and known differences](benchmarks/mp3/README.md).
+On an i5-14600K, decoding 30 seconds of synthetic MP3 to S16LE took **10.12 ms** for stereo CBR and **7.74 ms** for mono VBR. That is **1.49× and 1.29×** the throughput of `8b11b3d`, with 3 instead of 4 heap allocations per non-seekable stream. See [Go decoder comparisons, FFmpeg checks and known differences](benchmarks/mp3/README.md).
 
-On three stereo files the optimized FLAC decoder ran **1.89–2.16×** as fast as `befd2d3` on an i5-14600K. See [measurements and reproduction steps](benchmarks/flac/README.md) for Go peers and the separate FFmpeg CLI comparison.
+On three stereo files the optimized FLAC decoder ran **1.27–1.32×** as fast as `8b11b3d` on an i5-14600K. See [measurements and reproduction steps](benchmarks/flac/README.md) for Go peers and the separate FFmpeg CLI comparison.
 
 ## Development
 
