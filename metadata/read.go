@@ -39,6 +39,29 @@ type reader struct {
 	front         bool
 }
 
+// Read scans a complete seekable file from byte zero, restoring its cursor
+// even on failure. An untagged supported file returns empty Tags.
+func Read(src io.ReadSeeker) (tags Tags, err error) {
+	pos, e := src.Seek(0, io.SeekCurrent)
+	if e != nil {
+		return tags, e
+	}
+	defer func() {
+		_, e := src.Seek(pos, io.SeekStart)
+		if err == nil {
+			err = e
+		}
+	}()
+	size, e := src.Seek(0, io.SeekEnd)
+	if e != nil {
+		return tags, e
+	}
+	r := reader{src: src, size: size, budget: maxBytes, items: 65536}
+	if e = r.scan(); e != nil {
+		return tags, e
+	}
+	return r.Tags, nil
+}
 func (r *reader) at(off, n int64) ([]byte, error) {
 	if off < 0 || n < 0 || off > r.size || n > r.size-off {
 		return nil, io.ErrUnexpectedEOF
@@ -57,6 +80,48 @@ func (r *reader) at(off, n int64) ([]byte, error) {
 		e = io.ErrUnexpectedEOF
 	}
 	return b, e
+}
+func (r *reader) scan() error {
+	h, e := r.at(0, 10)
+	if e != nil {
+		return e
+	}
+	switch string(h[:4]) {
+	case "fLaC":
+		return r.flac()
+	case "OggS":
+		return r.ogg()
+	case "RIFF":
+		return r.wave()
+	}
+	if string(h[4:8]) == "ftyp" {
+		return r.mp4(0, r.size, 0)
+	}
+	if string(h[:3]) == "ID3" {
+		n := syncSize(h[6:])
+		if n < 0 {
+			return ErrInvalid
+		}
+		b, e := r.at(10, int64(n))
+		if e != nil {
+			return e
+		}
+		if e = r.id3(h, b); e != nil {
+			return e
+		}
+	} else if h[0] != 255 || h[1]&224 != 224 {
+		return ErrUnsupported
+	}
+	if r.size >= 128 {
+		tail, e := r.at(r.size-128, 128)
+		if e != nil {
+			return e
+		}
+		if string(tail[:3]) == "TAG" {
+			r.v1(tail)
+		}
+	}
+	return nil
 }
 func (r *reader) set(key, value string) {
 	var p *string

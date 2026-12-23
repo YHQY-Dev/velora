@@ -1,0 +1,142 @@
+package metadata
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"github.com/YHQY-Dev/velora/internal/ogg"
+	"io"
+	"strings"
+)
+
+func (r *reader) flac() error {
+	for pos := int64(4); ; {
+		h, e := r.at(pos, 4)
+		if e != nil {
+			return e
+		}
+		pos += 4
+		n := int64(be.Uint32(h) & 0xffffff)
+		if n > r.size-pos {
+			return io.ErrUnexpectedEOF
+		}
+		kind := h[0] & 127
+		if kind == 4 || kind == 6 {
+			p, e := r.at(pos, n)
+			if e != nil {
+				return e
+			}
+			if kind == 4 {
+				e = r.comments(p)
+			} else {
+				e = r.flacPicture(p)
+			}
+			if e != nil {
+				return e
+			}
+		}
+		if h[0] >= 128 {
+			return nil
+		}
+		pos += n
+	}
+}
+func (r *reader) ogg() error {
+	if _, e := r.src.Seek(0, io.SeekStart); e != nil {
+		return e
+	}
+	stream := ogg.New(io.LimitReader(r.src, maxBytes))
+	first, e := stream.Next()
+	if e != nil {
+		return e
+	}
+	var tag string
+	switch {
+	case bytes.HasPrefix(first.Data, []byte("OpusHead")):
+		tag = "OpusTags"
+	case bytes.HasPrefix(first.Data, []byte("\x01vorbis")):
+		tag = "\x03vorbis"
+	default:
+		return ErrUnsupported
+	}
+	p, e := stream.Next()
+	if e == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	if e != nil {
+		return e
+	}
+	if !bytes.HasPrefix(p.Data, []byte(tag)) {
+		return ErrInvalid
+	}
+	return r.comments(p.Data[len(tag):])
+}
+
+// lengthField consumes one bounded byte string. A zero length is valid.
+func lengthField(b *[]byte, order binary.ByteOrder) ([]byte, bool) {
+	p := *b
+	if len(p) < 4 {
+		return nil, false
+	}
+	n := int64(order.Uint32(p))
+	if n > int64(len(p)-4) {
+		return nil, false
+	}
+	*b = p[4+n:]
+	return p[4 : 4+n], true
+}
+func (r *reader) comments(b []byte) error {
+	if _, ok := lengthField(&b, le); !ok || len(b) < 4 {
+		return ErrInvalid
+	}
+	count := le.Uint32(b)
+	b = b[4:]
+	if count > uint32(r.items) {
+		return ErrLimit
+	}
+	r.items -= int(count)
+	for ; count != 0; count-- {
+		entry, ok := lengthField(&b, le)
+		if !ok {
+			return ErrInvalid
+		}
+		k, v, ok := bytes.Cut(entry, []byte("="))
+		if !ok {
+			continue
+		}
+		key := strings.ToUpper(string(k))
+		if key == "METADATA_BLOCK_PICTURE" {
+			raw, e := base64.StdEncoding.DecodeString(string(v))
+			if e != nil {
+				return ErrInvalid
+			}
+			if e = r.flacPicture(raw); e != nil {
+				return e
+			}
+		} else {
+			r.set(key, string(v))
+		}
+	}
+	return nil
+}
+func (r *reader) flacPicture(b []byte) error {
+	if len(b) < 4 {
+		return ErrInvalid
+	}
+	front := be.Uint32(b) == 3
+	b = b[4:]
+	mime, ok := lengthField(&b, be)
+	if !ok {
+		return ErrInvalid
+	}
+	if _, ok = lengthField(&b, be); !ok || len(b) < 16 {
+		return ErrInvalid
+	}
+	b = b[16:]
+	data, ok := lengthField(&b, be)
+	if !ok {
+		return ErrInvalid
+	}
+	r.picture(string(mime), data, front)
+	return nil
+}
