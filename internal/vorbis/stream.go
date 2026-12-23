@@ -6,6 +6,7 @@ import (
 
 	"github.com/YHQY-Dev/velora/internal/mdct"
 	"github.com/YHQY-Dev/velora/internal/ogg"
+	"github.com/YHQY-Dev/velora/internal/pcm"
 )
 
 type Decoder struct {
@@ -215,6 +216,15 @@ func (d *Decoder) decode(p ogg.Packet) error {
 		for i := 2*n - end; i < 2*n; i++ {
 			w[i] = 0
 		}
+		if d.Channels == 2 && n == d.prev {
+			// Floor scratch is no longer live after the inverse transform.
+			prev, plane := d.previous[c][:n], d.curve[c][:n]
+			for i := range plane {
+				plane[i] = prev[i] + w[i]
+			}
+			copy(prev, w[n:])
+			continue
+		}
 		for i := 0; i < frames; i++ {
 			v := 0.
 			if i < d.prev {
@@ -232,6 +242,9 @@ func (d *Decoder) decode(p ogg.Packet) error {
 			binary.LittleEndian.PutUint16(d.pcm[2*(i*d.Channels+c):], uint16(int16(v)))
 		}
 		copy(d.previous[c], w[n:])
+	}
+	if d.Channels == 2 && n == d.prev {
+		pcm.Stereo(d.pcm, d.curve[0][:frames], d.curve[1][:frames], 32768, false)
 	}
 	d.prev = n
 	d.samples += int64(frames)

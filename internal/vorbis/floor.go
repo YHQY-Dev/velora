@@ -162,8 +162,21 @@ func (f *floor) curve(b *cursor, books []book, out []float64) bool {
 		}
 		lo, hi := f.x[prev], f.x[i]
 		a, d := y[prev]*f.mult, (y[i]-y[prev])*f.mult
+		span := hi - lo
+		step, rem := d/span, d%span
+		sign := 1
+		if rem < 0 {
+			rem, sign = -rem, -1
+		}
+		err := 0
 		for j := lo; j < hi && j < len(out); j++ {
-			out[j] = amplitude[a+d*(j-lo)/(hi-lo)]
+			out[j] = amplitude[a]
+			a += step
+			err += rem
+			if err >= span {
+				a += sign
+				err -= span
+			}
 		}
 		prev = i
 	}
