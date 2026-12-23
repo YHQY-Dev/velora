@@ -80,6 +80,7 @@ type lookup struct {
 	prefix [512]entry
 	direct [2048]pairCode
 	suffix []entry
+	fast   pairPlans
 }
 
 func (t tree) depth(p int) int {
@@ -172,6 +173,7 @@ func init() {
 		v := math.Pow(float64(i), 4.0/3)
 		signedPower[2*i], signedPower[2*i+1] = v, -v
 	}
+	preparePairs()
 }
 
 var extension = [16]int{1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11, 13}

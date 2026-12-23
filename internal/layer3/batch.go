@@ -32,13 +32,23 @@ func (t *lookup) compile(extended bool) {
 func decodeQuads(b *cursor, table int, x *[576]float64, i int) int {
 	pos := b.pos
 	lut := &quads[table]
-	for i <= 536 && pos+10 <= b.end && pos/8+4 <= len(b.data) {
-		word := binary.BigEndian.Uint32(b.data[pos/8:]) << uint(pos&7)
-		d := quadRun[table][word>>22]
-		pos += int(d.n)
-		i += int(d.zeros)
-		*(*[4]float64)(x[i:]) = lut[d.idx].v
-		i += 4
+	runs := &quadRun[table]
+	for i <= 536 && pos+10 <= b.end && pos/8+8 <= len(b.data) {
+		word := binary.BigEndian.Uint64(b.data[pos/8:]) << uint(pos&7)
+		// Even at bit offset seven we can consume 47 bits and still
+		// have a full ten-bit prefix. Reload only after crossing it.
+		limit := pos + 47
+		if limit > b.end-10 {
+			limit = b.end - 10
+		}
+		for i <= 536 && pos <= limit {
+			d := runs[word>>54]
+			word <<= d.n
+			pos += int(d.n)
+			i += int(d.zeros)
+			*(*[4]float64)(x[i:]) = lut[d.idx].v
+			i += 4
+		}
 	}
 	b.pos = pos
 	for ; i <= 572 && b.pos < b.end; i += 4 {
@@ -109,6 +119,9 @@ func buildQuads() {
 // bits; sign bits plus two 13-bit extensions still fit a 64-bit load
 // at any bit alignment. Short tails use the bounded cursor.
 func (t *lookup) batch(b *cursor, w int, x []float64) {
+	if len(x) >= 4 && !b.bad {
+		x = acceleratedPairs(t, b, w, x)
+	}
 	pos := b.pos
 	for len(x) > 0 && b.end-pos >= 21 && pos/8+4 <= len(b.data) {
 		word := binary.BigEndian.Uint32(b.data[pos/8:]) << uint(pos&7)
