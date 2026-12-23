@@ -10,9 +10,7 @@ require (
 	github.com/gen2brain/mp3 v0.1.2
 	github.com/jfreymuth/oggvorbis v1.0.5
 	github.com/pion/opus v0.2.0
+	golang.org/x/sys v0.20.0
 )
 
-require (
-	github.com/jfreymuth/vorbis v1.0.2 // indirect
-	golang.org/x/sys v0.20.0 // indirect
-)
+require github.com/jfreymuth/vorbis v1.0.2 // indirect
