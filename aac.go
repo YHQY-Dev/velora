@@ -32,7 +32,7 @@ func openADTS(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	return openAAC(p, reset, s)
 }
 
-// OpenM4A decodes single-track AAC-LC, applying a single normal-rate edit.
+// OpenM4A decodes single-track AAC-LC or ALAC with at most one normal-rate edit.
 func OpenM4A(src io.ReaderAt, size int64) (Decoder, error) {
 	p, err := packets.OpenM4A(src, size)
 	if err != nil {

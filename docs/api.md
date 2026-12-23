@@ -15,7 +15,7 @@ Always process the returned prefix before handling an error. Either output may e
 
 `Info()` describes the source, not the output. A zero source bit depth denotes a lossy stream. Ogg reports the current link's codec; chained links must keep sample rate and channel count. MP3 only exposes a duration here when the decoder knows its playable bounds. AAC in ADTS has no edit list. Unknown lengths do not cause a scan.
 
-WAVE, FLAC and AIFF convert integer values directly to float32. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. Lossy codecs convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
+WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. Lossy codecs convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
 
 ## Positioning
 
@@ -42,4 +42,4 @@ Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported`
 
 `FFMPEG=ffmpeg go test -count=1 ./...` generates files for integer/float agreement, exact float seeks and tag interoperability. `go test -tags purego ./...` exercises scalar paths. [AIFF specification references](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/AIFF/AIFF.html) describe the COMM and SSND conventions. The streaming reader requires COMM before SSND and accepts integer rates only. Floating-point input is distinct from floating-point output.
 
-Before a stable release: verify native ARM64, race checks, extended playback and independent conformance vectors. ALAC, APE and WavPack are not supported. Do not infer support for a codec from a container or from successful tag parsing.
+ALAC uses the required M4A sample table; APE uses the file's frame table. Neither counts toward the optional checkpoint budget. WavPack seeks replay from the beginning. The new lossless readers are experimental; see [release scope](release.md). Do not infer support for a codec from a container or from successful tag parsing.

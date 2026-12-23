@@ -2,9 +2,9 @@
 
 [简体中文](README.zh-CN.md)
 
-Velora is a Go audio decoding library in early development. Its goal is to read audio from files and streams and deliver PCM to applications without requiring CGO or an audio device.
+Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. It is **pre-1.0**. See the [release checklist](docs/release.md) for current validation and known limits.
 
-`velora.Open(src)` detects AIFF/AIFF-C, RIFF/WAVE, native FLAC, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A detection requires random access. No file extension or seeking is required. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
+`velora.Open(src)` detects AIFF/AIFF-C, RIFF/WAVE, native FLAC, WavPack, Monkey's Audio, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A (AAC-LC or ALAC) requires random access. Other formats can be read from a pipe. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
 
 ```go
 // src is an io.Reader; dst is an io.Writer that accepts raw PCM.
@@ -17,8 +17,11 @@ _, err = io.Copy(dst, d)
 return err
 ```
 
-PCM is interleaved at the original rate and channel count. WAVE and FLAC retain their bit depth. Eight-bit samples are unsigned; 16-, 24- and 32-bit samples are signed little-endian integers. The caller owns the input stream.
+PCM is interleaved at the original rate and channel count. Integer lossless codecs retain their bit depth. Eight-bit samples are unsigned; 16-, 24- and 32-bit samples are signed little-endian integers. The caller owns the input stream.
 
+- **ALAC (experimental)**: `OpenM4A` reads mono/stereo, single-track files with regular packet durations and an optional short last packet. Seeking uses the MP4 sample table.
+- **WavPack (experimental)**: `OpenWavPack` reads mono/stereo integer lossless blocks. No hybrid, float, DSD or correction files. Seeking replays from the beginning.
+- **Monkey's Audio (experimental)**: `OpenAPE` reads 3.99 mono/stereo 16/24-bit streams with an embedded seek table. The best-tested profile is 16-bit stereo, Normal.
 - **AIFF / AIFF-C**: `OpenAIFF` reads integer samples up to 32 bits, including `NONE` and `sowt`, with integral rates and COMM before SSND. Output is byte-aligned; `Info()` reports the valid source depth.
 - **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) integer PCM preserves container width and channel order. Float WAVE is not supported.
 - **FLAC**: [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639), 1–8 channels, constant, verbatim, fixed and LPC subframes. Checks CRC-8 and CRC-16 before releasing each frame. For a separate full-stream MD5 check, call `velora.VerifyFLAC(src)` from the beginning. A missing checksum returns `ErrNoFLACDigest`.
@@ -28,7 +31,7 @@ PCM is interleaved at the original rate and channel count. WAVE and FLAC retain 
 
 - **Ogg Opus (experimental)**: `OpenOgg` decodes SILK, CELT and hybrid packets to 48 kHz S16LE (mapping family 0, mono/stereo). It applies pre-skip, output gain and end trimming. The [30-second stereo benchmark](docs/performance.md) took **75.78 ms**.
 
-The `packets` subpackage exposes `OpenOpus` (Ogg), `OpenADTS` and `OpenM4A` (single-track, non-fragmented AAC-LC). These return **compressed packets, not PCM**. See [container scope and verification](docs/containers.md).
+The `packets` subpackage exposes `OpenOpus` (Ogg), `OpenADTS` and `OpenM4A` (single-track, non-fragmented AAC-LC or ALAC). These return **compressed packets, not PCM**. See [container scope and verification](docs/containers.md).
 
 [Paired FLAC measurements](docs/performance.md): the two 24-bit FLAC streams went from 103.50 / 203.41 ms on `816c7b7` to **93.94 / 162.76 ms** on an i5-14600K.
 

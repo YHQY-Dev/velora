@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-Velora 是一个开发中的 Go 音频解码库。目标是从文件或网络流读取音频，向应用程序提供 PCM 数据，不依赖 CGO 或音频设备。
+Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。**尚未发布 1.0**，验证结果与待确认项见[发布清单](docs/release.md)。
 
-`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/WAVE、原生 FLAC、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus，不需要文件扩展名或可跳转的输入源。自动识别 M4A 需要随机访问。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
+`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/WAVE、原生 FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus。M4A（AAC-LC 或 ALAC）需要随机访问，其余格式可从管道读取。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
 
 ```go
 // src 为 io.Reader，dst 为接收原始 PCM 的 io.Writer。
@@ -17,8 +17,11 @@ _, err = io.Copy(dst, d)
 return err
 ```
 
-输出保留采样率和声道数，按声道交错排列。WAVE 和 FLAC 还保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
+输出保留采样率和声道数，按声道交错排列。整数无损格式保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
 
+- **ALAC（实验性）**：`OpenM4A` 支持单轨、单声道或立体声。常规包时长固定，最后一包可以更短；使用 MP4 采样表定位。
+- **WavPack（实验性）**：`OpenWavPack` 支持单声道或立体声整数无损块。不支持混合模式、浮点、DSD 和校正文件。定位需要从头回放。
+- **Monkey’s Audio（实验性）**：`OpenAPE` 支持带定位表的 3.99 版 16/24 位单声道或立体声文件，主要验证了 16 位立体声 Normal 模式。
 - **AIFF / AIFF-C**：`OpenAIFF` 支持最高 32 位整数 PCM，包括 `NONE` 和 `sowt`。要求整数采样率且 COMM 位于 SSND 前。输出按字节对齐，`Info()` 提供源文件的有效位深。
 - **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。不支持浮点 WAVE。
 - **FLAC**：依据 [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639) 实现，支持 1～8 声道、恒定值、原始采样、固定预测和 LPC。逐帧验证 CRC-8 和 CRC-16。如需额外校验整个音频流的 MD5，可从文件开头调用 `velora.VerifyFLAC(src)`；未提供摘要时返回 `ErrNoFLACDigest`。
@@ -29,7 +32,7 @@ return err
 
 - **Ogg Opus（实验性）**：`OpenOgg` 可解码 SILK、CELT 和混合模式，输出 48 kHz S16LE（映射族 0，单声道或立体声），自动跳过编码前延迟、应用增益并裁剪尾部。30 秒立体声合成音频解码耗时 **75.78 ms**，详见[测试方法](docs/performance.md)。
 
-`packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（单轨非分片 AAC-LC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
+`packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（单轨非分片 AAC-LC 或 ALAC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
 
 [FLAC 性能复测](docs/performance.md)：在 i5-14600K 上，两个 24 位 FLAC 样本的完整解码耗时从 `816c7b7` 的 103.50 / 203.41 ms 降至 **93.94 / 162.76 ms**。
 
