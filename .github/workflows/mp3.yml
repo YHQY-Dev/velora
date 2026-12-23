@@ -1,0 +1,62 @@
+name: MP3 verification
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Comparison commit or tag
+        default: 3f77e9b8901e0c845fcf270b082b7b8836a40449
+        required: true
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '0'
+      FFMPEG: ffmpeg
+      BASE: ${{ github.event.pull_request.base.sha || inputs.baseline || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Native and scalar checks
+        working-directory: candidate
+        run: |
+          go version
+          lscpu
+          go vet ./...
+          go test ./...
+          go test -tags purego ./...
+          go test ./internal/layer3 -run '^$' -fuzz '^FuzzFrame$' -fuzztime=20s -parallel=2
+      - name: FFmpeg PCM, float output and seeks
+        working-directory: candidate/benchmarks/mp3
+        run: go test ./... -count=1
+      - uses: actions/checkout@v4
+        if: env.BASE != '0000000000000000000000000000000000000000'
+        with:
+          path: baseline
+          ref: ${{ env.BASE }}
+          persist-credentials: false
+      - name: Compare alternating single-CPU runs
+        if: env.BASE != '0000000000000000000000000000000000000000'
+        run: bash candidate/benchmarks/mp3/compare.sh baseline results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mp3-${{ matrix.runner }}
+          path: results/
+          if-no-files-found: ignore
