@@ -295,6 +295,9 @@ func (p *part) decode(b *cursor, l *bands, reuse int, sf *factors, out *[576]flo
 	if !p.unpack(b, x) {
 		return false
 	}
+	if start == 13 && scaleLong(p, &l.long, &sf.long, out) {
+		return true
+	}
 	for i := 0; i < long && l.long[i] < p.lines; i++ {
 		gain := gainTable[402+p.gain-p.scale*(sf.long[i]+p.pre*pre[i])]
 		lo, hi := l.long[i], l.long[i+1]

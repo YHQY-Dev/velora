@@ -29,13 +29,36 @@ func TestKernels(t *testing.T) {
 		for i := range x {
 			x[i] = rng.NormFloat64()
 		}
-		var got [64]float64
+		var slots [18][32]float64
 		active := n % 33
 		for i := active; i < 32; i++ {
 			x[i] = 0
 		}
-		modulate(&x, &got, active)
-		for i, v := range got {
+		for i := range slots {
+			slots[i] = x
+			for j := 0; j < active; j++ {
+				slots[i][j] *= float64(i+1) / 18
+			}
+		}
+		f := filter{history: h, head: n & 15}
+		var pcm [576]float64
+		f.synthesize(&slots, &pcm, active)
+		ref, head := h, n&15
+		for i := range slots {
+			head = (head - 1) & 15
+			splitModulate(&slots[i], &ref[head])
+			var want [32]float64
+			scalarWindow(&ref, head, &want)
+			for j, v := range want {
+				if math.Abs(pcm[i*32+j]-v) > 1e-8 {
+					t.Fatalf("active %d slot %d sample %d", active, i, j)
+				}
+			}
+		}
+		if f.head != head {
+			t.Fatalf("head %d want %d", f.head, head)
+		}
+		for i, v := range f.history[head] {
 			want := 0.
 			for j, a := range x {
 				want += a * math.Cos(math.Pi/64*float64((i+16)*(2*j+1)))

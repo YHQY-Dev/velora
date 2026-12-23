@@ -7,7 +7,6 @@ import (
 
 var alias [8][2]float64
 var rotation [2][8]float64
-var dctIV [18][18]float64
 var window [4][36]float64
 var shortDCT [6][6]float64
 var scale18 [18]float64
@@ -46,12 +45,6 @@ func init() {
 	for k := range shortDCT {
 		for j := range shortDCT[k] {
 			shortDCT[k][j] = math.Cos(math.Pi / 24 * float64((2*j+1)*(2*k+1)))
-		}
-	}
-	// Pack both halves of DCT-IV as two vectors of eight plus their endpoints.
-	for j := range dctIV {
-		for k, i := range [...]int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 8, 17} {
-			dctIV[j][k] = math.Cos(math.Pi / 72 * float64((2*j+1)*(2*i+1)))
 		}
 	}
 	for j := range scale18 {
@@ -126,7 +119,8 @@ type filter struct {
 	overlap [32][18]float64
 	history [16][64]float64
 	head    int
-	active  int // previous granule's overlap extent
+	active  int    // previous granule's overlap extent
+	_       [2]int // preserve 32-byte spacing between channel histories on amd64
 }
 
 func scalarDCT(a, b *[9]float64, y *[19]float64) {
@@ -174,7 +168,11 @@ func (f *filter) render(p part, x *[576]float64) {
 		extent = f.active
 	}
 	f.active = bands
-	for s := 0; s < extent; s++ {
+	start := 0
+	if p.block != 2 && bands > 0 && renderLong(x, &f.overlap, &slots, p.block, bands) {
+		start = bands
+	}
+	for s := start; s < extent; s++ {
 		var wave [36]float64
 		if s*18 < last {
 			block := p.block
@@ -196,9 +194,17 @@ func (f *filter) render(p part, x *[576]float64) {
 		}
 		copy(prev[:], wave[18:])
 	}
+	f.synthesize(&slots, x, extent)
+}
+
+func (f *filter) synthesize(slots *[18][32]float64, x *[576]float64, extent int) {
+	if synthesizeFast(slots, &f.history, f.head, x, extent) {
+		f.head = (f.head - len(slots)) & 15
+		return
+	}
 	for t := range slots {
 		f.head = (f.head + 15) & 15
-		modulate(&slots[t], &f.history[f.head], extent)
+		splitModulate(&slots[t], &f.history[f.head])
 		accumulate(&f.history, f.head, (*[32]float64)(x[32*t:]))
 	}
 }

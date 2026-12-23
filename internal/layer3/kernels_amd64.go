@@ -9,6 +9,19 @@ import (
 )
 
 //go:noescape
+func scaleAVX2(x *[576]float64, bands *[23]int, sf *[22]int, gain, scale, emphasis, lines int)
+
+func scaleLong(p *part, bands *[23]int, sf *[22]int, x *[576]float64) bool {
+	if !cpu.X86.HasAVX2 {
+		return false
+	}
+	if p.lines > 0 {
+		scaleAVX2(x, bands, sf, 402+p.gain, p.scale, p.pre, p.lines)
+	}
+	return true
+}
+
+//go:noescape
 func stereoAVX2(x *[2][576]float64, gain float64)
 
 func midSide(x *[2][576]float64) bool {
@@ -33,15 +46,29 @@ func antiAlias(x *[576]float64, n int) {
 	}
 }
 
+// Pack each half of DCT-IV as eight coefficients plus one endpoint.
+var dctIV = func() (m [18][18]float64) {
+	for j := range m {
+		for k, i := range [...]int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 8, 17} {
+			m[j][k] = math.Cos(math.Pi / 72 * float64((2*j+1)*(2*i+1)))
+		}
+	}
+	return m
+}()
+
 //go:noescape
-func longFMA(x *[18]float64, m *[18][18]float64, w, y *[36]float64)
+func hybridFMA(x *[576]float64, prev *[32][18]float64, slots *[18][32]float64, w *[36]float64, bands int)
+
+func renderLong(x *[576]float64, prev *[32][18]float64, slots *[18][32]float64, block, bands int) bool {
+	if !cpu.X86.HasAVX2 || !fused {
+		return false
+	}
+	hybridFMA(x, prev, slots, &window[block], bands)
+	return true
+}
 
 func longWave(x *[18]float64, block int, w *[36]float64) {
-	if cpu.X86.HasAVX2 && fused {
-		longFMA(x, &dctIV, &window[block], w)
-	} else {
-		inverse18(x[:], block, w)
-	}
+	inverse18(x[:], block, w)
 }
 
 //go:noescape
@@ -77,23 +104,14 @@ func dct16(a, b *[9]float64, y *[19]float64) {
 }
 
 //go:noescape
-func modulateAVX2(in *[32]float64, out *[64]float64, e, o *[16][16]float64, active int)
+func synthesizeAVX2(in *[18][32]float64, h *[16][64]float64, head int, y *[576]float64, active int)
 
-//go:noescape
-func windowAVX2(h *[16][64]float64, head int, y *[32]float64, w *[16][32]float64)
-
-func matrix(m *[16][16]float64, x, y *[16]float64) { scalarMatrix(m, x, y) }
-func modulate(in *[32]float64, out *[64]float64, active int) {
-	if cpu.X86.HasAVX2 {
-		modulateAVX2(in, out, &even, &odd, active)
-	} else {
-		splitModulate(in, out)
+func synthesizeFast(in *[18][32]float64, h *[16][64]float64, head int, y *[576]float64, active int) bool {
+	if !cpu.X86.HasAVX2 {
+		return false
 	}
+	synthesizeAVX2(in, h, head, y, active)
+	return true
 }
-func accumulate(h *[16][64]float64, head int, y *[32]float64) {
-	if cpu.X86.HasAVX2 {
-		windowAVX2(h, head, y, &synthesisWindow)
-	} else {
-		scalarWindow(h, head, y)
-	}
-}
+func matrix(m *[16][16]float64, x, y *[16]float64)            { scalarMatrix(m, x, y) }
+func accumulate(h *[16][64]float64, head int, y *[32]float64) { scalarWindow(h, head, y) }

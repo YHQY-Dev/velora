@@ -10,6 +10,7 @@ var ErrUnsupported = errors.New("velora: unsupported MP3 feature")
 var ErrRange = errors.New("velora: MP3 sample frame out of range")
 
 type Reader struct {
+	filters                    [2]filter
 	src                        io.Reader
 	Rate, Channels             int
 	table                      *bands
@@ -18,7 +19,6 @@ type Reader struct {
 	packet                     [1441]byte
 	storage                    [511 + 1441]byte
 	saved                      int
-	filters                    [2]filter
 	pcm                        [4608]byte
 	ready                      []byte
 	floats                     *[2304]float32

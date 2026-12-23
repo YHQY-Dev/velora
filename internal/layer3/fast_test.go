@@ -1,6 +1,10 @@
 package layer3
 
-import "testing"
+import (
+	"math"
+	"math/rand"
+	"testing"
+)
 
 // Exercise every first-level prefix, including the two-pair plans, at
 // varying byte offsets. Alternate all-zero/all-one continuation bits to
@@ -77,4 +81,78 @@ func FuzzPairBatch(f *testing.F) {
 			t.Fatalf("book %d pos %d/%d invalid %v/%v", book&31, a.pos, b.pos, a.bad, b.bad)
 		}
 	})
+}
+
+func TestLongBands(t *testing.T) {
+	rng := rand.New(rand.NewSource(23))
+	for _, l := range append(layout[:], lowBands[:]...) {
+		for lines := 0; lines <= 576; lines += 2 {
+			p := part{lines: lines, pre: lines >> 1 & 1, scale: 2 + 2*(lines>>2&1), gain: rng.Intn(256) - 210}
+			var sf [22]int
+			var x [576]float64
+			for i := range sf {
+				sf[i] = rng.Intn(32)
+			}
+			for i := range x {
+				x[i] = rng.NormFloat64()
+			}
+			want := x
+			for i, s := range sf {
+				if l.long[i] >= lines {
+					break
+				}
+				g := gainTable[402+p.gain-p.scale*(s+p.pre*pre[i])]
+				for j := l.long[i]; j < l.long[i+1]; j++ {
+					want[j] *= g
+				}
+			}
+			if !scaleLong(&p, &l.long, &sf, &x) {
+				t.Skip("no vector scaling")
+			}
+			if x != want {
+				t.Fatalf("band layout %v lines %d", l.long, lines)
+			}
+		}
+	}
+}
+
+func TestLongOverlap(t *testing.T) {
+	rng := rand.New(rand.NewSource(8))
+	var input [576]float64
+	var prev [32][18]float64
+	for i := range input {
+		input[i] = rng.NormFloat64()
+	}
+	for s := range prev {
+		for i := range prev[s] {
+			prev[s][i] = rng.NormFloat64()
+		}
+	}
+	for _, block := range []int{0, 1, 3} {
+		for bands := 1; bands <= 32; bands++ {
+			got := prev
+			var slots [18][32]float64
+			if !renderLong(&input, &got, &slots, block, bands) {
+				t.Skip("no fused long block kernel")
+			}
+			for s := range prev {
+				var wave [36]float64
+				if s < bands {
+					inverse18(input[18*s:18*s+18], block, &wave)
+				}
+				for i := range prev[s] {
+					v, next := 0., prev[s][i]
+					if s < bands {
+						v, next = prev[s][i]+wave[i], wave[18+i]
+						if s&i&1 != 0 {
+							v = -v
+						}
+					}
+					if math.Abs(slots[i][s]-v) > 1e-11 || math.Abs(got[s][i]-next) > 1e-11 {
+						t.Fatalf("block %d bands %d band %d slot %d", block, bands, s, i)
+					}
+				}
+			}
+		}
+	}
 }
