@@ -12,7 +12,7 @@ type wavpackStream struct{ *wv.Stream }
 
 func (d *wavpackStream) Format() PCMFormat { return PCMFormat{d.Rate, d.Channels, d.Depth} }
 func (d *wavpackStream) Info() StreamInfo {
-	return StreamInfo{CodecWavPack, ContainerWavPack, d.Rate, d.Channels, d.Depth, d.Frames}
+	return info(CodecWavPack, ContainerWavPack, d.Format(), d.Frames)
 }
 
 // OpenWavPack opens a lossless integer WavPack stream.

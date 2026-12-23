@@ -44,7 +44,15 @@ func TestAPE(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if d.Info().Codec != v.CodecAPE {
+	fd, err := v.OpenFloat32(bytes.NewReader(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sample [1]float32
+	if n, err := fd.Read(sample[:]); n != 1 || err != nil || sample[0] != 53.0/32768 {
+		t.Fatal(n, err, sample)
+	}
+	if d.Info().Codec != v.CodecAPE || d.Info().BitsPerSample != 16 {
 		t.Fatal(d.Info())
 	}
 	for _, n := range []int{0, 2, 1, 0} {

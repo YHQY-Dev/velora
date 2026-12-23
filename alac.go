@@ -21,7 +21,7 @@ func (d *losslessTrack) Format() PCMFormat {
 }
 func (d *losslessTrack) Info() StreamInfo {
 	f := d.Format()
-	return StreamInfo{CodecALAC, ContainerM4A, f.SampleRate, f.Channels, f.BitsPerSample, d.original.Frames}
+	return info(CodecALAC, ContainerM4A, f, d.original.Frames)
 }
 func openLossless(p *packets.Audio) (Decoder, error) {
 	n := p.ALAC.Block * p.Channels

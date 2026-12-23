@@ -62,7 +62,8 @@ func (s StreamInfo) Duration() (time.Duration, bool) {
 }
 func info(c Codec, k Container, f PCMFormat, n int64) StreamInfo {
 	depth := 0
-	if c == CodecPCM || c == CodecFLAC {
+	switch c {
+	case CodecPCM, CodecFLAC, CodecAPE, CodecWavPack, CodecALAC:
 		depth = f.BitsPerSample
 	}
 	return StreamInfo{c, k, f.SampleRate, f.Channels, depth, n}

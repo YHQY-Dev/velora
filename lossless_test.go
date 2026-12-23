@@ -35,7 +35,7 @@ func TestLosslessFiles(t *testing.T) {
 						t.Fatal(e)
 					}
 					f := d.Format()
-					if d.Info().Codec != tc.codec {
+					if d.Info().Codec != tc.codec || d.Info().BitsPerSample != f.BitsPerSample {
 						t.Fatal(d.Info())
 					}
 					format := map[int]string{16: "s16le", 24: "s24le", 32: "s32le"}[f.BitsPerSample]
