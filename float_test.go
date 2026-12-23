@@ -42,7 +42,7 @@ func TestFloatFiles(t *testing.T) {
 	for _, tc := range []struct {
 		codec, ext string
 		c          v.Codec
-	}{{"pcm_s24be", "aiff", v.CodecPCM}, {"pcm_s24le", "wav", v.CodecPCM}, {"flac", "flac", v.CodecFLAC}, {"libmp3lame", "mp3", v.CodecMP3}, {"libvorbis", "ogg", v.CodecVorbis}, {"libopus", "opus", v.CodecOpus}, {"aac", "aac", v.CodecAAC}, {"aac", "m4a", v.CodecAAC}} {
+	}{{"pcm_s24be", "aiff", v.CodecPCM}, {"pcm_s24le", "wav", v.CodecPCM}, {"flac", "flac", v.CodecFLAC}, {"libmp3lame", "mp3", v.CodecMP3}, {"libvorbis", "ogg", v.CodecVorbis}, {"libopus", "opus", v.CodecOpus}, {"aac", "aac", v.CodecAAC}, {"aac", "m4a", v.CodecAAC}, {"alac", "m4a", v.CodecALAC}} {
 		t.Run(tc.ext, func(t *testing.T) {
 			path := t.TempDir() + "/x." + tc.ext
 			if b, e := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.27*sin(1024*t*t+99*t)|0.4*cos(600*t):s=48000:d=2.6", "-c:a", tc.codec, path).CombinedOutput(); e != nil {
@@ -88,7 +88,7 @@ func TestFloatFiles(t *testing.T) {
 						if math.IsNaN(float64(x)) || math.Abs(float64(x)) > 1 {
 							t.Fatal(i, x)
 						}
-						if tc.c != v.CodecPCM && tc.c != v.CodecFLAC {
+						if tc.c != v.CodecPCM && tc.c != v.CodecFLAC && tc.c != v.CodecALAC {
 							v16 := int16(binary.LittleEndian.Uint16(pcm[i*2:]))
 							diff := math.Abs(float64(x)*32768 - float64(v16))
 							if diff > 0.501 {
