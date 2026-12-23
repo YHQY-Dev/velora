@@ -24,6 +24,7 @@ type Reader struct {
 	serial, sequence    uint32
 	started, eos        bool
 	granule             int64
+	header              [27]byte
 	segments            [255]byte
 	body                []byte
 	packet              []byte
@@ -61,7 +62,7 @@ func (r *Reader) full(p []byte) error {
 	return err
 }
 func (r *Reader) page() error {
-	var h [27]byte
+	h := r.header[:]
 	if err := r.full(h[:]); err != nil {
 		return err
 	}
@@ -91,7 +92,13 @@ func (r *Reader) page() error {
 		}
 	}
 	if cap(r.body) < total {
-		r.body = make([]byte, total)
+		// VBR pages often grow by only a few bytes. Round up with
+		// bounded headroom, never beyond the largest legal page body.
+		capacity := total + total/4
+		if capacity > 255*255 {
+			capacity = 255 * 255
+		}
+		r.body = make([]byte, total, capacity)
 	}
 	r.body = r.body[:total]
 	if err := r.full(r.body); err != nil {
@@ -154,15 +161,28 @@ func (r *Reader) next() (Packet, error) {
 			}
 			continue
 		}
-		n := int(r.segments[r.at])
-		r.at++
-		if len(r.packet)+n > 16<<20 {
+		// Borrow contiguous packets directly. Only a continuation needs
+		// storage independent of the page that is about to be overwritten.
+		start := r.pos
+		for r.at < r.size {
+			n := int(r.segments[r.at])
+			r.at++
+			r.pos += n
+			if n < 255 {
+				break
+			}
+		}
+		data := r.body[start:r.pos:r.pos]
+		if len(r.packet)+len(data) > 16<<20 {
 			return Packet{}, ErrUnsupported
 		}
-		r.packet = append(r.packet, r.body[r.pos:r.pos+n]...)
-		r.pos += n
-		if n < 255 {
-			p := Packet{Data: r.packet, Granule: -1}
+		continued := r.segments[r.at-1] == 255
+		if len(r.packet) != 0 || continued {
+			r.packet = append(r.packet, data...)
+			data = r.packet
+		}
+		if !continued {
+			p := Packet{Data: data, Granule: -1}
 			if r.at-1 == r.last {
 				p.Granule = r.granule
 				p.EOS = r.eos
