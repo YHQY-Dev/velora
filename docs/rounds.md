@@ -27,3 +27,14 @@ Re-run isolated peer benchmarks and quantify differences in PCM representation, 
 ## P24 — AAC before the API review
 
 AAC remains slower than its peer. CPU samples point to vectors, escape handling and repeated gain exponentiation. Preserve the checked tree as oracle; test every prefix and bit offset plus truncated escapes. Re-run paired AAC timings before deciding whether to keep the change. Then review output representation and error contracts before adding new entry points.
+
+[Rotated AAC results](../benchmarks/audio/results/p24.txt), same machine, `BenchmarkAudio/AAC/Velora/Full -cpu=1 -benchtime=45x`, three rounds. Median 16.76 ms (`audio`, P23), 14.38 ms (`p24`, cached gains and signed prefix), 13.50 ms (`p24b`, bounded escape word). This cuts wall time by 19.5% without changing 127,296 B/op or 13 allocs/op. The 12 ms target remains open. All prefix positions, short escapes, long ADTS/M4A seeks, default and scalar reference checks passed locally. No public interface changed.
+
+## Next decision — public API, not yet implemented
+
+- Keep `Open` and byte-oriented integer PCM for lossless depth and `io.Reader` composition. Decide whether `OpenFloat32` should expose native, unclipped interleaved float samples for all codecs. Do not route lossy codecs through S16 first. Specify samples vs frames for short and unaligned reads.
+- Separate stream information (codec, container, channels, rate, optional playable frame count) from output format and codec-specific metadata. An unknown length is not an empty file. Do not scan to EOF at open.
+- Keep exact positioning optional. Decide whether to offer index memory policies: the measured Opus memory/latency trade-off is significant. Define behavior on out-of-range seeks and after errors.
+- Preserve underlying I/O errors and distinguish unsupported formats, corruption, truncation and normal EOF with `errors.Is`. Test both byte and float paths before adding new formats.
+
+Still unverified locally: native ARM64 and race jobs, official conformance suites and multi-hour playback. This log records measured cases, not certification.

@@ -1,0 +1,18 @@
+audio
+BenchmarkAudio/AAC/Velora/Full         	      45	  16757036 ns/op	  127296 B/op	      13 allocs/op
+p24
+BenchmarkAudio/AAC/Velora/Full         	      45	  14223018 ns/op	  127296 B/op	      13 allocs/op
+p24b
+BenchmarkAudio/AAC/Velora/Full         	      45	  13290798 ns/op	  127296 B/op	      13 allocs/op
+p24b
+BenchmarkAudio/AAC/Velora/Full         	      45	  13509013 ns/op	  127296 B/op	      13 allocs/op
+audio
+BenchmarkAudio/AAC/Velora/Full         	      45	  16656113 ns/op	  127296 B/op	      13 allocs/op
+p24
+BenchmarkAudio/AAC/Velora/Full         	      45	  14537316 ns/op	  127296 B/op	      13 allocs/op
+p24
+BenchmarkAudio/AAC/Velora/Full         	      45	  14381489 ns/op	  127296 B/op	      13 allocs/op
+p24b
+BenchmarkAudio/AAC/Velora/Full         	      45	  13497987 ns/op	  127296 B/op	      13 allocs/op
+audio
+BenchmarkAudio/AAC/Velora/Full         	      45	  16882673 ns/op	  127296 B/op	      13 allocs/op

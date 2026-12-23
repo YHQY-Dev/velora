@@ -139,7 +139,7 @@ func (c *channel) sections(b *bits, gain int) {
 				b.bad = true
 				return
 			}
-			p.gain = math.Exp2(float64(exp) / 4)
+			p.gain = bandGain[exp+256]
 		}
 	}
 }
@@ -147,8 +147,12 @@ func (c *channel) sections(b *bits, gain int) {
 const powerLimit = 8192
 
 var powers [2 * powerLimit]float64
+var bandGain [513]float64
 
 func init() {
+	for i := range bandGain {
+		bandGain[i] = math.Exp2(float64(i-256) / 4)
+	}
 	for i := 1; i < powerLimit; i++ {
 		v := math.Pow(float64(i), 4./3)
 		powers[powerLimit+i], powers[powerLimit-i] = v, -v

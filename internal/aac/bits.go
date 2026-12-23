@@ -1,6 +1,9 @@
 package aac
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	mbits "math/bits"
+)
 
 type bits struct {
 	data []byte
@@ -43,7 +46,8 @@ type codebook struct {
 
 var books [12]codebook
 
-// Spectral prefixes include the sign and escape bits when they fit.
+// Spectral prefixes include sign bits. For book 11 a signed 16 marks
+// a variable-width escape payload that follows both signs.
 // A zero length defers to the tree, including for truncated packets.
 type vectorPrefix struct {
 	values [4]int8
@@ -103,7 +107,7 @@ func init() {
 		for j := range vectors[i-1] {
 			b := bits{data: []byte{byte(j >> (prefixBits - 8)), byte(j << (16 - prefixBits))}}
 			var dst [4]int
-			b.vectorSlow(i, dst[:size])
+			b.signedVector(i, dst[:size])
 			if !b.bad && b.pos <= prefixBits {
 				p := &vectors[i-1][j]
 				p.length = uint8(b.pos)
@@ -149,6 +153,13 @@ func (b *bits) vectors(id int, dst []int) {
 				dst[0], dst[1] = int(p.values[0]), int(p.values[1])
 				if step == 4 {
 					dst[2], dst[3] = int(p.values[2]), int(p.values[3])
+				} else if id == 11 && (dst[0] == 16 || dst[0] == -16 || dst[1] == 16 || dst[1] == -16) {
+					b.pos = pos
+					b.escapes(dst[:2])
+					if b.bad {
+						return
+					}
+					pos = b.pos
 				}
 				dst = dst[step:]
 				continue
@@ -164,7 +175,7 @@ func (b *bits) vectors(id int, dst []int) {
 	}
 	b.pos = pos
 }
-func (b *bits) vectorSlow(id int, dst []int) {
+func (b *bits) signedVector(id int, dst []int) {
 	v := b.symbol(id)
 	base := [12]int{0, 3, 3, 3, 3, 9, 9, 8, 8, 13, 13, 17}[id]
 	signed := id <= 2 || id == 5 || id == 6
@@ -183,19 +194,41 @@ func (b *bits) vectorSlow(id int, dst []int) {
 			dst[j] = -x
 		}
 	}
+}
+func (b *bits) vectorSlow(id int, dst []int) {
+	b.signedVector(id, dst)
 	if id == 11 {
-		for j, x := range dst {
-			if x == 16 || x == -16 {
-				n := 4
-				for b.read(1) != 0 {
-					n++
-					if n > 12 {
-						b.bad = true
-						return
-					}
+		b.escapes(dst)
+	}
+}
+func (b *bits) escapes(dst []int) {
+	for j, x := range dst {
+		if x == 16 || x == -16 {
+			// At most eight unary ones, a zero and twelve payload bits.
+			// Four source bytes cover this even when seven bits were consumed.
+			if i := b.pos >> 3; !b.bad && i+4 <= len(b.data) {
+				word := binary.BigEndian.Uint32(b.data[i:]) << (b.pos & 7)
+				ones := mbits.LeadingZeros32(^word)
+				if ones > 8 {
+					b.pos += 9
+					b.bad = true
+					return
 				}
-				dst[j] = (x / 16) * (1<<n | b.read(n))
+				width := 4 + ones
+				payload := word << (ones + 1) >> (32 - width)
+				dst[j] = (x / 16) * (1<<width | int(payload))
+				b.pos += ones + 1 + width
+				continue
 			}
+			n := 4
+			for b.read(1) != 0 {
+				n++
+				if n > 12 {
+					b.bad = true
+					return
+				}
+			}
+			dst[j] = (x / 16) * (1<<n | b.read(n))
 		}
 	}
 }
