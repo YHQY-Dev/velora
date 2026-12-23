@@ -3,6 +3,11 @@
 package layer3
 
 //go:noescape
+func floatNEON(x *[2][576]float64, channels int, dst *float32)
+
+func packFloat(x *[2][576]float64, channels int, dst []float32) { floatNEON(x, channels, &dst[0]) }
+
+//go:noescape
 func packNEON(x *[2][576]float64, channels int, dst *byte)
 
 //go:noescape

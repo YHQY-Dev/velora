@@ -30,7 +30,11 @@ func TestKernels(t *testing.T) {
 			x[i] = rng.NormFloat64()
 		}
 		var got [64]float64
-		modulate(&x, &got)
+		active := n % 33
+		for i := active; i < 32; i++ {
+			x[i] = 0
+		}
+		modulate(&x, &got, active)
 		for i, v := range got {
 			want := 0.
 			for j, a := range x {
@@ -53,7 +57,7 @@ func TestInverse(t *testing.T) {
 				inverse6(x[:], &got)
 				n, start, j = 12, 6+6*(line%3), line/3
 			} else {
-				inverse18(x[:], block, &got)
+				longWave(&x, block, &got)
 			}
 			for i, v := range got {
 				k := i - start
@@ -68,6 +72,33 @@ func TestInverse(t *testing.T) {
 		}
 	}
 }
+func TestHybrid(t *testing.T) {
+	r := rand.New(rand.NewSource(53))
+	for n := 1; n < 32; n++ {
+		var x [576]float64
+		for i := range x {
+			x[i] = r.NormFloat64()
+		}
+		y := x
+		antiAlias(&x, n)
+		scalarAlias(&y, n)
+		for i, v := range x {
+			if math.Abs(v-y[i]) > 1e-13 {
+				t.Fatalf("rotation %d/%d", n, i)
+			}
+		}
+		for _, c := range []int{1, 2} {
+			planes := [2][576]float64{x, y}
+			var a, b [1152]float32
+			packFloat(&planes, c, a[:])
+			scalarFloat(&planes, c, b[:])
+			if a != b {
+				t.Fatalf("float channels %d", c)
+			}
+		}
+	}
+}
+
 func TestPrefix(t *testing.T) {
 	for i := -1; i < len(pairs); i++ {
 		table := &quad

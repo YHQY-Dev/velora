@@ -2,6 +2,8 @@
 
 package layer3
 
+func packFloat(x *[2][576]float64, channels int, dst []float32) { scalarFloat(x, channels, dst) }
+
 func pack(x *[2][576]float64, channels int, dst []byte) { scalarPack(x, channels, dst) }
 func dct16(a, b *[9]float64, y *[19]float64)            { scalarDCT(a, b, y) }
 

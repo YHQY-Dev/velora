@@ -6,6 +6,8 @@ import (
 )
 
 var alias [8][2]float64
+var rotation [2][8]float64
+var dctIV [18][18]float64
 var window [4][36]float64
 var shortDCT [6][6]float64
 var scale18 [18]float64
@@ -18,6 +20,7 @@ func init() {
 	for i, c := range []float64{-.6, -.535, -.33, -.185, -.095, -.041, -.0142, -.0037} {
 		s := 1 / math.Sqrt(1+c*c)
 		alias[i] = [2]float64{s, c * s}
+		rotation[0][i], rotation[1][i] = s, c*s
 	}
 	for block := range window {
 		n := 36
@@ -43,6 +46,12 @@ func init() {
 	for k := range shortDCT {
 		for j := range shortDCT[k] {
 			shortDCT[k][j] = math.Cos(math.Pi / 24 * float64((2*j+1)*(2*k+1)))
+		}
+	}
+	// Pack both halves of DCT-IV as two vectors of eight plus their endpoints.
+	for j := range dctIV {
+		for k, i := range [...]int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 8, 17} {
+			dctIV[j][k] = math.Cos(math.Pi / 72 * float64((2*j+1)*(2*i+1)))
 		}
 	}
 	for j := range scale18 {
@@ -127,6 +136,15 @@ func scalarDCT(a, b *[9]float64, y *[19]float64) {
 	}
 }
 
+func scalarAlias(x *[576]float64, n int) {
+	for s := 1; s <= n; s++ {
+		for i, c := range alias {
+			u, v := s*18-i-1, s*18+i
+			x[u], x[v] = x[u]*c[0]-x[v]*c[1], x[v]*c[0]+x[u]*c[1]
+		}
+	}
+}
+
 func (f *filter) render(p part, x *[576]float64) {
 	long := 32
 	if p.block == 2 {
@@ -136,13 +154,14 @@ func (f *filter) render(p part, x *[576]float64) {
 		}
 	}
 	last := p.lines
-	for s := 1; s < long && s*18-8 < p.lines; s++ {
-		if s*18+8 > last {
-			last = s*18 + 8
-		}
-		for i, c := range alias {
-			u, v := s*18-i-1, s*18+i
-			x[u], x[v] = x[u]*c[0]-x[v]*c[1], x[v]*c[0]+x[u]*c[1]
+	n := (p.lines + 7) / 18
+	if n >= long {
+		n = long - 1
+	}
+	if n > 0 {
+		antiAlias(x, n)
+		if tail := 18*n + 8; tail > last {
+			last = tail
 		}
 	}
 	for last > 0 && x[last-1] == 0 {
@@ -166,22 +185,30 @@ func (f *filter) render(p part, x *[576]float64) {
 			if block == 2 {
 				inverse6(in, &wave)
 			} else {
-				inverse18(in, block, &wave)
+				longWave((*[18]float64)(in), block, &wave)
 			}
 		}
-		for i := range slots {
-			v := wave[i] + f.overlap[s][i]
-			if s&i&1 != 0 {
-				v = -v
-			}
-			slots[i][s] = v
-			f.overlap[s][i] = wave[i+18]
+		sign := float64(1 - 2*(s&1))
+		prev := &f.overlap[s]
+		for i := 0; i < 18; i += 2 {
+			slots[i][s] = wave[i] + prev[i]
+			slots[i+1][s] = (wave[i+1] + prev[i+1]) * sign
 		}
+		copy(prev[:], wave[18:])
 	}
 	for t := range slots {
 		f.head = (f.head + 15) & 15
-		modulate(&slots[t], &f.history[f.head])
+		modulate(&slots[t], &f.history[f.head], extent)
 		accumulate(&f.history, f.head, (*[32]float64)(x[32*t:]))
+	}
+}
+
+func scalarFloat(x *[2][576]float64, channels int, dst []float32) {
+	for i, v := range x[0] {
+		dst[i*channels] = float32(v / 32768)
+		if channels == 2 {
+			dst[2*i+1] = float32(x[1][i] / 32768)
+		}
 	}
 }
 
