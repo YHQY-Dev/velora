@@ -1,7 +1,6 @@
 package velora
 
 import (
-	"bytes"
 	"errors"
 	"io"
 
@@ -78,15 +77,19 @@ func (r *signatureReader) Read(p []byte) (int, error) {
 
 // Open detects FLAC, RIFF/WAVE, MP3, ADTS or Ogg. M4A requires random access.
 func Open(src io.Reader) (Decoder, error) {
-	var magic [4]byte
-	if err := readHeader(src, magic[:]); err != nil {
+	input := &struct {
+		signatureReader
+		tag [4]byte
+	}{}
+	magic := input.tag[:]
+	if err := readHeader(src, magic); err != nil {
 		return nil, err
 	}
-	input := io.MultiReader(bytes.NewReader(magic[:]), src)
+	input.prefix, input.tail = magic, src
 	switch string(magic[:]) {
 	case "OggS":
 		s, pos := seekOrigin(src)
-		return openOgg(&signatureReader{magic[:], src}, s, pos-4)
+		return openOgg(input, s, pos-4)
 	case "RIFF":
 		return openWAVE(input, src)
 	case "fLaC":
@@ -94,7 +97,7 @@ func Open(src io.Reader) (Decoder, error) {
 	default:
 		if magic[0] == 255 && magic[1]&0xf6 == 0xf0 {
 			s, pos := seekOrigin(src)
-			return openADTS(&signatureReader{magic[:], src}, s, pos-4)
+			return openADTS(input, s, pos-4)
 		}
 		if magic[0] == 0 && magic[1] == 0 {
 			if file, ok := src.(io.ReaderAt); ok {
@@ -171,12 +174,13 @@ func openMP3(src, original io.Reader) (MP3Decoder, error) {
 	return d, nil
 }
 
-type pcmStream struct {
-	io.Reader
-	format PCMFormat
-}
+// Expose SeekFrame only when the underlying reader supports it.
+type flacStream struct{ r *flac.Reader }
 
-func (s pcmStream) Format() PCMFormat { return s.format }
+func (s flacStream) Read(p []byte) (int, error) { return s.r.Read(p) }
+func (s flacStream) Format() PCMFormat {
+	return PCMFormat{SampleRate: s.r.Rate, Channels: s.r.Channels, BitsPerSample: s.r.Depth}
+}
 
 // OpenFLAC opens a native, fixed-format FLAC stream. Each frame is checked
 // before any of its samples are returned.
@@ -189,7 +193,7 @@ func openFLAC(src, original io.Reader) (Decoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := pcmStream{r, PCMFormat{SampleRate: r.Rate, Channels: r.Channels, BitsPerSample: r.Depth}}
+	d := flacStream{r}
 	if s, pos := seekOrigin(original); s != nil {
 		r.EnableSeek(s, pos)
 		return &positioned{Decoder: d, seek: r.SeekFrame}, nil

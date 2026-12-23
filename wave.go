@@ -34,13 +34,18 @@ func (r *waveReader) Read(p []byte) (int, error) {
 func OpenWAVE(src io.Reader) (Decoder, error) { return openWAVE(src, src) }
 
 func openWAVE(src, original io.Reader) (Decoder, error) {
-	var header [12]byte
-	if err := readHeader(src, header[:]); err != nil {
+	state := &struct {
+		waveReader
+		header [32]byte
+	}{}
+	header := state.header[:]
+	r := &state.waveReader
+	if err := readHeader(src, header[:12]); err != nil {
 		return nil, err
 	}
 	le := binary.LittleEndian
 	remaining := int64(le.Uint32(header[4:])) - 4 // exclude the WAVE form type
-	if string(header[:4]) != "RIFF" || string(header[8:]) != "WAVE" || remaining < 0 {
+	if string(header[:4]) != "RIFF" || string(header[8:12]) != "WAVE" || remaining < 0 {
 		return nil, ErrInvalidWAVE
 	}
 	var format PCMFormat
@@ -60,12 +65,11 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 			if format.Channels != 0 || size < 16 {
 				return nil, ErrInvalidWAVE
 			}
-			var fields [16]byte
-			if err := readHeader(src, fields[:]); err != nil {
+			if err := readHeader(src, header[:16]); err != nil {
 				return nil, err
 			}
 			var err error
-			format, err = parsePCM(fields)
+			format, err = parsePCM([16]byte(header[:16]))
 			if err != nil {
 				return nil, err
 			}
@@ -74,7 +78,8 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 			if format.Channels == 0 || size%int64(format.Channels*format.BitsPerSample/8) != 0 {
 				return nil, ErrInvalidWAVE
 			}
-			r := &waveReader{format: format, data: io.LimitedReader{R: src, N: size}}
+			r.format = format
+			r.data = io.LimitedReader{R: src, N: size}
 			s, base := seekOrigin(original)
 			if s == nil {
 				return r, nil
@@ -91,7 +96,11 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				return nil
 			}}, nil
 		}
-		if padded > 0 {
+		if padded > 0 && padded <= int64(len(header)) {
+			if err := readHeader(src, header[:padded]); err != nil {
+				return nil, err
+			}
+		} else if padded > 0 {
 			if _, err := io.CopyN(io.Discard, src, padded); err != nil {
 				if err == io.EOF {
 					err = io.ErrUnexpectedEOF

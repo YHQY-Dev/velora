@@ -15,7 +15,7 @@ var (
 
 type Reader struct {
 	Rate, Channels, Depth  int
-	src                    *bufio.Reader
+	src                    bufio.Reader
 	minBlock, maxBlock     int
 	total, decoded, frames uint64
 	variable, short        bool
@@ -37,7 +37,12 @@ func truncated(err error) error {
 // Open parses STREAMINFO and skips other metadata without allocating space
 // for pictures or comments. PCM buffers are allocated only after a valid header.
 func Open(src io.Reader) (*Reader, error) {
-	var h [42]byte
+	// The two destinations passed through io.Reader escape together.
+	meta := &struct {
+		header [42]byte
+		skip   io.LimitedReader
+	}{}
+	h := meta.header[:]
 	if _, err := io.ReadFull(src, h[:]); err != nil {
 		return nil, truncated(err)
 	}
@@ -60,6 +65,8 @@ func Open(src io.Reader) (*Reader, error) {
 	if r.Depth%8 != 0 || r.Rate == 0 {
 		return nil, ErrUnsupported
 	}
+	skip := &meta.skip
+	skip.R = src
 	for last := h[4]&128 != 0; !last; {
 		if _, err := io.ReadFull(src, h[:4]); err != nil {
 			return nil, truncated(err)
@@ -70,11 +77,15 @@ func Open(src io.Reader) (*Reader, error) {
 		}
 		last = h[0]&128 != 0
 		size := binary.BigEndian.Uint32(h[:4]) & 0xffffff
-		if _, err := io.CopyN(io.Discard, src, int64(size)); err != nil {
+		skip.N = int64(size)
+		if _, err := io.Copy(io.Discard, skip); err != nil {
 			return nil, truncated(err)
 		}
+		if skip.N != 0 {
+			return nil, io.ErrUnexpectedEOF
+		}
 	}
-	r.src = bufio.NewReaderSize(src, 16384)
+	r.src.Reset(src)
 	return r, nil
 }
 
@@ -106,7 +117,7 @@ func (r *Reader) next() error {
 	if r.short {
 		return ErrInvalid
 	}
-	b := bitReader{src: r.src}
+	b := bitReader{src: &r.src}
 	n, layout, err := r.header(&b)
 	if err != nil {
 		return err
