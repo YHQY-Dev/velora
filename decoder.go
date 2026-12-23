@@ -6,9 +6,12 @@ import (
 	"io"
 
 	"github.com/YHQY-Dev/velora/internal/flac"
+	"github.com/YHQY-Dev/velora/internal/layer3"
 )
 
 var (
+	ErrInvalidMP3      = layer3.ErrInvalid
+	ErrUnsupportedMP3  = layer3.ErrUnsupported
 	ErrFrameRange      = flac.ErrFrameRange
 	ErrUnknownFormat   = errors.New("velora: unknown audio signature")
 	ErrInvalidFLAC     = flac.ErrInvalid
@@ -57,7 +60,7 @@ func seekOrigin(src io.Reader) (io.ReadSeeker, int64) {
 	return s, pos
 }
 
-// Open detects native FLAC or RIFF/WAVE without requiring a seekable source.
+// Open detects native FLAC, RIFF/WAVE or MP3 without requiring a seekable source.
 func Open(src io.Reader) (Decoder, error) {
 	var magic [4]byte
 	if err := readHeader(src, magic[:]); err != nil {
@@ -70,6 +73,9 @@ func Open(src io.Reader) (Decoder, error) {
 	case "fLaC":
 		return openFLAC(input, src)
 	default:
+		if string(magic[:3]) == "ID3" || magic[0] == 255 && magic[1]&0xe6 == 0xe2 {
+			return OpenMP3(input)
+		}
 		return nil, ErrUnknownFormat
 	}
 }
@@ -80,6 +86,15 @@ func readHeader(src io.Reader, p []byte) error {
 		return io.ErrUnexpectedEOF
 	}
 	return err
+}
+
+// OpenMP3 decodes MPEG-1 Layer III to signed 16-bit PCM, without gapless trimming.
+func OpenMP3(src io.Reader) (Decoder, error) {
+	r, err := layer3.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	return pcmStream{r, PCMFormat{SampleRate: r.Rate, Channels: r.Channels, BitsPerSample: 16}}, nil
 }
 
 type pcmStream struct {

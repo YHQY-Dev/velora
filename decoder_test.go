@@ -194,6 +194,7 @@ func TestFLACCorruption(t *testing.T) {
 }
 func FuzzOpen(f *testing.F) {
 	f.Add(constant())
+	f.Add(impulse(0))
 	f.Add(waveFile(1, 8, []byte{1, 2, 3}))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if d, err := velora.Open(bytes.NewReader(data)); err == nil {
