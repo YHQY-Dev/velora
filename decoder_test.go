@@ -80,7 +80,10 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("%x: %v", got, err)
 		}
 	}
-	if d, err := velora.Open(bytes.NewBufferString("OggS")); d != nil || !errors.Is(err, velora.ErrUnknownFormat) {
+	if d, err := velora.Open(bytes.NewBufferString("OggS")); d != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("%v %v", d, err)
+	}
+	if d, err := velora.Open(bytes.NewBufferString("junk")); d != nil || !errors.Is(err, velora.ErrUnknownFormat) {
 		t.Fatalf("%v %v", d, err)
 	}
 }

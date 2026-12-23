@@ -60,7 +60,7 @@ func seekOrigin(src io.Reader) (io.ReadSeeker, int64) {
 	return s, pos
 }
 
-// Open detects native FLAC, RIFF/WAVE or MP3 without requiring a seekable source.
+// Open detects FLAC, RIFF/WAVE, MP3, ADTS or Ogg. M4A requires random access.
 func Open(src io.Reader) (Decoder, error) {
 	var magic [4]byte
 	if err := readHeader(src, magic[:]); err != nil {
@@ -68,11 +68,33 @@ func Open(src io.Reader) (Decoder, error) {
 	}
 	input := io.MultiReader(bytes.NewReader(magic[:]), src)
 	switch string(magic[:]) {
+	case "OggS":
+		s, pos := seekOrigin(src)
+		return openOgg(input, s, pos-4)
 	case "RIFF":
 		return openWAVE(input, src)
 	case "fLaC":
 		return openFLAC(input, src)
 	default:
+		if magic[0] == 255 && magic[1]&0xf6 == 0xf0 {
+			s, pos := seekOrigin(src)
+			return openADTS(input, s, pos-4)
+		}
+		if magic[0] == 0 && magic[1] == 0 {
+			if file, ok := src.(io.ReaderAt); ok {
+				if s, pos := seekOrigin(src); s != nil && pos >= 4 {
+					var tag [4]byte
+					if _, err := file.ReadAt(tag[:], pos); err == nil && string(tag[:]) == "ftyp" {
+						end, err := s.Seek(0, io.SeekEnd)
+						if err != nil {
+							return nil, err
+						}
+						size := end - pos + 4
+						return OpenM4A(io.NewSectionReader(file, pos-4, size), size)
+					}
+				}
+			}
+		}
 		if string(magic[:3]) == "ID3" || magic[0] == 255 && magic[1]&0xe6 == 0xe2 {
 			return openMP3(input, src)
 		}

@@ -1,2 +1,2 @@
-// Package velora decodes native FLAC and integer PCM WAVE streams.
+// Package velora decodes integer PCM WAVE, native FLAC, MP3, AAC-LC, Ogg Vorbis and Ogg Opus streams.
 package velora
