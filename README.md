@@ -4,7 +4,7 @@
 
 Velora is a Go audio decoding library in early development. Its goal is to read audio from files and streams and deliver PCM to applications without requiring CGO or an audio device.
 
-`velora.Open(src)` detects RIFF/WAVE, native FLAC and MP3 by signature. No file extension or seeking is required. Use `OpenWAVE`, `OpenFLAC` or `OpenMP3` when the format is known.
+`velora.Open(src)` detects RIFF/WAVE, native FLAC, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A detection requires random access. No file extension or seeking is required. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
 
 ```go
 // src is an io.Reader; dst is an io.Writer that accepts raw PCM.
@@ -22,7 +22,14 @@ PCM is interleaved at the original rate and channel count. WAVE and FLAC retain 
 - **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. Float and extensible WAVE are not supported.
 - **FLAC**: [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639), 1–8 channels, constant, verbatim, fixed and LPC subframes. Checks CRC-8 and CRC-16 before releasing each frame. For a separate full-stream MD5 check, call `velora.VerifyFLAC(src)` from the beginning. A missing checksum returns `ErrNoFLACDigest`.
 - **MP3 (experimental)**: MPEG-1/2/2.5 Layer III at nine rates from 8 to 48 kHz, mono, stereo, mid/side and intensity stereo, CBR or VBR, S16LE output. Call `Metadata()` on the decoder returned by `OpenMP3` for Xing, Info or VBRI frame and byte counts. Valid LAME or compatible tags enable gapless trimming. No free format or CRC verification.
-- Ogg FLAC and mid-stream format changes are not supported.
+- **Ogg Vorbis (experimental)**: floor 0/1, residue 0/1/2, S16LE in Vorbis channel order, page CRC validation and final granule trimming. Same-format chained links and exact frame seeking are supported; backward seeks replay from the start. No multiplexing or Ogg FLAC. The [30-second benchmarks](docs/performance.md) took **29.16 ms** stereo and **19.42 ms** mono.
+- **AAC-LC (experimental)**: mono and stereo S16LE via `OpenADTS(src)` or `OpenM4A(readerAt, size)`. Single-track, non-fragmented M4A supports a single normal-speed edit. Seekable streams replay for exact positioning. No SBR, PS or DRM.
+
+- **Ogg Opus (experimental)**: `OpenOgg` decodes SILK, CELT and hybrid packets to 48 kHz S16LE (mapping family 0, mono/stereo). It applies pre-skip, output gain and end trimming. The [30-second benchmarks](docs/performance.md) took **111.59 ms** stereo and **43.63 ms** mono.
+
+The `packets` subpackage exposes `OpenOpus` (Ogg), `OpenADTS` and `OpenM4A` (single-track, non-fragmented AAC-LC). These return **compressed packets, not PCM**. See [container scope and verification](docs/containers.md).
+
+[Latest paired measurements](docs/performance.md): the two 24-bit FLAC streams went from 153.04 / 278.31 ms to **104.64 / 207.20 ms** on an i5-14600K. MP3 results varied by input; neither synthetic MP3 got faster.
 
 For WAVE, FLAC and MP3 on seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC and MP3 build sparse indexes while decoding, so the first forward seek can require decoding all preceding frames. MP3 positions start at the first sample after trimming.
 
