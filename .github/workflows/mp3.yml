@@ -46,6 +46,15 @@ jobs:
       - name: FFmpeg PCM, float output and seeks
         working-directory: candidate/benchmarks/mp3
         run: go test ./... -count=1
+      - name: Native peer benchmarks and six-format PCM checks
+        working-directory: candidate/benchmarks/audio
+        run: |
+          mkdir -p ../../../results/peers
+          go test -v -cpu=1 -bench=Audio -benchtime=150ms -count=3 | tee ../../../results/peers/audio.txt
+          ffmpeg -v error -f lavfi -i 'aevalsrc=0.2*sin(t*3240)+0.1*sin(t*t*310)|0.4*sin(t*2115)' -t 30 -c:a flac -sample_fmt s16 "$RUNNER_TEMP/test.flac"
+          cd ../flac
+          FLAC_FILE="$RUNNER_TEMP/test.flac" go test -cpu=1 -bench=Decode -benchtime=150ms -count=3 | tee ../../../results/peers/flac.txt
+        shell: bash
       - uses: actions/checkout@v4
         if: env.BASE != '0000000000000000000000000000000000000000'
         with:
