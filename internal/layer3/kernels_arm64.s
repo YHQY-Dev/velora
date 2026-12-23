@@ -1,0 +1,75 @@
+//go:build !purego
+
+#include "textflag.h"
+
+// Go 1.20 lacks vector float64 multiply/add mnemonics. These are
+// FMUL V4..7.2D, V4..7.2D, V8..11.2D and FADD V0..3.2D, V0..3.2D, V4..7.2D.
+#define MAC8 \
+ WORD $0x6e68dc84; \
+ WORD $0x6e69dca5; \
+ WORD $0x6e6adcc6; \
+ WORD $0x6e6bdce7; \
+ WORD $0x4e64d400; \
+ WORD $0x4e65d421; \
+ WORD $0x4e66d442; \
+ WORD $0x4e67d463
+
+#define ZERO8 \
+ VEOR V0.B16,V0.B16,V0.B16; \
+ VEOR V1.B16,V1.B16,V1.B16; \
+ VEOR V2.B16,V2.B16,V2.B16; \
+ VEOR V3.B16,V3.B16,V3.B16
+
+TEXT ·matrix(SB), NOSPLIT, $0-24
+ MOVD m+0(FP),R0
+ MOVD y+16(FP),R2
+ MOVD $2,R3
+columns:
+ MOVD x+8(FP),R1
+ MOVD R0,R4
+ MOVD $16,R5
+ ZERO8
+rows:
+ VLD1 (R4),[V4.D2,V5.D2,V6.D2,V7.D2]
+ VLD1R.P 8(R1),[V8.D2]
+ VMOV V8.B16,V9.B16
+ VMOV V8.B16,V10.B16
+ VMOV V8.B16,V11.B16
+ MAC8
+ ADD $128,R4
+ SUBS $1,R5
+ BNE rows
+ VST1.P [V0.D2,V1.D2,V2.D2,V3.D2],64(R2)
+ ADD $64,R0
+ SUBS $1,R3
+ BNE columns
+ RET
+
+TEXT ·windowNEON(SB), NOSPLIT, $0-32
+ MOVD h+0(FP),R0
+ MOVD y+16(FP),R2
+ MOVD w+24(FP),R3
+ MOVD $4,R4
+chunk:
+ MOVD head+8(FP),R1
+ LSL $9,R1
+ MOVD R3,R5
+ MOVD $16,R6
+ ZERO8
+phase:
+ ADD R0,R1,R7
+ VLD1 (R7),[V4.D2,V5.D2,V6.D2,V7.D2]
+ VLD1 (R5),[V8.D2,V9.D2,V10.D2,V11.D2]
+ MAC8
+ ADD $256,R5
+ ADD $512,R1
+ EOR $256,R1
+ AND $8191,R1
+ SUBS $1,R6
+ BNE phase
+ VST1.P [V0.D2,V1.D2,V2.D2,V3.D2],64(R2)
+ ADD $64,R0
+ ADD $64,R3
+ SUBS $1,R4
+ BNE chunk
+ RET
