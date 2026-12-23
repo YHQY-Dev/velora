@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestM4AShortPacket(t *testing.T) {
+	for _, length := range []int{0, 2, 4} {
+		a := Audio{file: bytes.NewReader(make([]byte, length)), units: []unit{{0, 4}}}
+		p, err := a.Next()
+		if length < 4 {
+			if err != io.ErrUnexpectedEOF || p != nil {
+				t.Fatalf("length %d: %v, %v", length, p, err)
+			}
+			continue
+		}
+		if len(p) != 4 || err != nil {
+			t.Fatal(p, err)
+		}
+		if _, err := a.Next(); err != io.EOF {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestFrames(t *testing.T) {
 	p := OpusPacket{Data: []byte{0x83, 0xc3, 2, 1, 2, 12, 13, 14, 15, 16, 17, 0, 0}}
 	frames, e := p.Frames(nil)

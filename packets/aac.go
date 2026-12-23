@@ -114,8 +114,14 @@ func (a *Audio) Next() ([]byte, error) {
 		}
 		u := a.units[0]
 		a.resize(u.size)
-		if _, err := a.file.ReadAt(a.data, u.offset); err != nil {
+		// Only an exhausted table is clean EOF. ReaderAt also permits EOF
+		// alongside a complete final read.
+		n, err := a.file.ReadAt(a.data, u.offset)
+		if err != nil && err != io.EOF {
 			return nil, err
+		}
+		if n != len(a.data) {
+			return nil, io.ErrUnexpectedEOF
 		}
 		a.units = a.units[1:]
 	} else if a.pending {
