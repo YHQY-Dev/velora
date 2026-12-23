@@ -18,7 +18,7 @@ func TestLosslessFiles(t *testing.T) {
 	for _, tc := range []struct {
 		ext, encoder string
 		codec        v.Codec
-	}{{"m4a", "alac", v.CodecALAC}} {
+	}{{"m4a", "alac", v.CodecALAC}, {"wv", "wavpack", v.CodecWavPack}} {
 		for _, fmt := range []string{"s16p", "s32p"} {
 			for _, src := range []string{"sine=frequency=400", "aevalsrc=0.2*sin(t*t*654)|0.25*cos(532*t)", "anullsrc", "anoisesrc=seed=73"} {
 				t.Run(tc.encoder+fmt+src, func(t *testing.T) {

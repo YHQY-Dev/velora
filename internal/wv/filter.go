@@ -103,6 +103,9 @@ func (s *block) setup(terms, weights, seeds, stats []byte) error {
 			if f.lag >= 17 {
 				a, b = k/n, k%n
 			}
+			if f.lag >= 1 && f.lag <= 8 {
+				b = (b - f.lag) & 7
+			}
 			f.hist[a][b] = expand(le.Uint16(seeds))
 			seeds = seeds[2:]
 		}

@@ -92,6 +92,8 @@ func detect(src io.Reader, o options) (Decoder, error) {
 	}
 	input.prefix, input.tail = magic, src
 	switch string(magic[:]) {
+	case "wvpk":
+		return openWavPack(input, original, 4)
 	case "OggS":
 		s, pos := seekOrigin(original)
 		return openOgg(input, s, pos-4)
