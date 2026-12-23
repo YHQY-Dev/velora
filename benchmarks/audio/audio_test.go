@@ -169,45 +169,61 @@ func TestPCM(t *testing.T) {
 	}
 	for _, f := range formats {
 		t.Run(f.name, func(t *testing.T) {
-			data := input(t, f)
-			got, e := io.ReadAll(open(t, pipe{bytes.NewReader(data)}))
-			if e != nil {
-				t.Fatal(e)
-			}
-			args := []string{}
-			if f.name == "Opus" {
-				args = append(args, "-c:a", "libopus")
-			}
-			want := ff(t, data, append(args, "-i", "-", "-map", "0:a:0", "-f", "s16le", "-")...)
-			if len(want) == 0 || len(want) != len(got) {
-				t.Fatalf("PCM bytes %d, expected %d", len(got), len(want))
-			}
-			var energy, noise, peak float64
-			for i := 0; i < len(got); i += 2 {
-				a := float64(int16(binary.LittleEndian.Uint16(want[i:])))
-				d := a - float64(int16(binary.LittleEndian.Uint16(got[i:])))
-				energy += a * a
-				noise += d * d
-				peak = math.Max(peak, math.Abs(d))
-			}
-			ratio := 10 * math.Log10(energy/noise)
-			t.Logf("%d samples, peak %.0f, SNR %.2f dB", len(got)/2, peak, ratio)
-			switch f.name {
-			case "WAVE", "FLAC":
-				if peak != 0 {
-					t.Fatal("lossless mismatch")
-				}
-			case "Opus":
-				if noise > 0 && !(ratio >= 20) {
-					t.Fatal("low SNR")
-				}
-			default:
-				if peak > 1 {
-					t.Fatal("PCM differs by more than one unit")
-				}
-			}
+			accuracy(t, f, input(t, f), false)
 		})
 	}
+}
+
+func accuracy(t *testing.T, f format, data []byte, nativeS16 bool) (int, float64, float64) {
+	got, e := io.ReadAll(open(t, pipe{bytes.NewReader(data)}))
+	if e != nil {
+		t.Fatal(e)
+	}
+	args := []string{}
+	if f.name == "Opus" {
+		// Separate the integer decoder's soft clipping from floating decode
+		// followed by saturation, which is the conversion used by Velora.
+		if !nativeS16 {
+			args = append(args, "-request_sample_fmt", "flt")
+		}
+		args = append(args, "-c:a", "libopus")
+	}
+	want := ff(t, data, append(args, "-i", "-", "-map", "0:a:0", "-f", "s16le", "-")...)
+	if len(want) == 0 || len(want) != len(got) {
+		t.Fatalf("PCM bytes %d, expected %d", len(got), len(want))
+	}
+	var energy, noise, peak float64
+	for i := 0; i < len(got); i += 2 {
+		a := float64(int16(binary.LittleEndian.Uint16(want[i:])))
+		d := a - float64(int16(binary.LittleEndian.Uint16(got[i:])))
+		energy += a * a
+		noise += d * d
+		peak = math.Max(peak, math.Abs(d))
+	}
+	ratio := math.Inf(1)
+	if noise > 0 {
+		ratio = 10 * math.Log10(energy/noise)
+	}
+	t.Logf("%d samples, peak %.0f, SNR %.2f dB", len(got)/2, peak, ratio)
+	switch f.name {
+	case "WAVE", "FLAC":
+		if peak != 0 {
+			t.Fatal("lossless mismatch")
+		}
+	case "Opus":
+		threshold := 20.
+		if !nativeS16 && os.Getenv("AUDIO_SOURCE") == "" {
+			threshold = 70
+		}
+		if noise > 0 && !(ratio >= threshold) {
+			t.Fatal("low SNR")
+		}
+	default:
+		if peak > 1 {
+			t.Fatal("PCM differs by more than one unit")
+		}
+	}
+	return len(got) / 2, peak, ratio
 }
 func peer(b *testing.B, codec string, data []byte, samples int, first bool, name string) {
 	if codec != "Opus" {

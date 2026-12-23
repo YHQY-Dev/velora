@@ -296,6 +296,8 @@ func TestContainerFFmpeg(t *testing.T) {
 		// Correlated transients exercise full time-frequency recombination
 		// and zero-pulse stereo side partitions in CELT.
 		{bursts + "|" + bursts + "+0.02*sin(8981*t)", "192k", 1e6},
+		// Over-range peaks distinguish saturation from decoder soft clipping.
+		{"1.1*sin(t*911)|1.1*sin(t*923)", "160k", 1e6},
 	} {
 		t.Run("OpusSweep"+tc.rate, func(t *testing.T) {
 			stream := run(nil, "-f", "lavfi", "-i", "aevalsrc="+tc.signal+":s=48000", "-t", "2", "-c:a", "libopus", "-b:a", tc.rate, "-f", "ogg", "-")
@@ -307,7 +309,7 @@ func TestContainerFFmpeg(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkOpusPCM(t, got, run(stream, "-c:a", "libopus", "-i", "-", "-f", "s16le", "-"), tc.ratio)
+			checkOpusPCM(t, got, run(stream, "-request_sample_fmt", "flt", "-c:a", "libopus", "-i", "-", "-f", "s16le", "-"), tc.ratio)
 		})
 	}
 	opus := run(nil, append(input, "libopus", "-f", "ogg", "-")...)
