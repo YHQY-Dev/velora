@@ -30,7 +30,19 @@ type Reader struct {
 }
 
 func Open(src io.Reader) (*Reader, error) {
-	r := &Reader{src: src}
+	return new(Reader).start(src)
+}
+
+func OpenFloat(src io.Reader) (*Reader, error) {
+	state := new(struct {
+		Reader
+		samples [2304]float32
+	})
+	state.floats = &state.samples
+	return state.start(src)
+}
+func (r *Reader) start(src io.Reader) (*Reader, error) {
+	r.src = src
 	if err := r.load(true); err != nil {
 		return nil, err
 	}
@@ -169,7 +181,6 @@ func (r *Reader) Read(dst []byte) (int, error) {
 	r.ready = r.ready[n:]
 	return n, nil
 }
-func (r *Reader) EnableFloat() { r.floats = new([2304]float32) }
 func (r *Reader) ReadFloat(dst []float32) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
@@ -288,12 +299,7 @@ func (r *Reader) frame() error {
 		}
 		off := g * 576 * r.Channels
 		if r.floats != nil {
-			for i, v := range x[0] {
-				r.floats[off+i*r.Channels] = float32(v / 32768)
-				if r.Channels == 2 {
-					r.floats[off+i*2+1] = float32(x[1][i] / 32768)
-				}
-			}
+			packFloat(&x, r.Channels, r.floats[off:])
 		} else {
 			pack(&x, r.Channels, r.pcm[2*off:])
 		}

@@ -96,17 +96,15 @@ type MP3Decoder interface {
 	Decoder
 	Metadata() MP3Metadata
 }
-type mp3Stream struct {
-	pcmStream
-	info MP3Metadata
-}
+type mp3Stream struct{ r *layer3.Reader }
 
-func (d mp3Stream) Metadata() MP3Metadata { return d.info }
-
-type seekMP3 struct {
-	mp3Stream
-	r *layer3.Reader
+func (d mp3Stream) Read(p []byte) (int, error) { return d.r.Read(p) }
+func (d mp3Stream) Format() PCMFormat {
+	return PCMFormat{SampleRate: d.r.Rate, Channels: d.r.Channels, BitsPerSample: 16}
 }
+func (d mp3Stream) Metadata() MP3Metadata { return d.r.Info }
+
+type seekMP3 struct{ mp3Stream }
 
 func (d *seekMP3) SeekFrame(n int64) error {
 	return seekLayer3(d.r, n)
@@ -127,10 +125,10 @@ func openMP3(src, original io.Reader) (MP3Decoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := mp3Stream{pcmStream{r, PCMFormat{SampleRate: r.Rate, Channels: r.Channels, BitsPerSample: 16}}, r.Info}
+	d := mp3Stream{r}
 	if s, pos := seekOrigin(original); s != nil {
 		r.EnableSeek(s, pos)
-		return &seekMP3{d, r}, nil
+		return &seekMP3{d}, nil
 	}
 	return d, nil
 }

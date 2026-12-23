@@ -32,11 +32,10 @@ func (d seekFloat) SeekFrame(n int64) error { return seekLayer3(d.r, n) }
 
 // OpenMP3Float32 bypasses integer quantization and clipping.
 func OpenMP3Float32(src io.Reader) (FloatMP3, error) {
-	r, err := layer3.Open(src)
+	r, err := layer3.OpenFloat(src)
 	if err != nil {
 		return nil, err
 	}
-	r.EnableFloat()
 	d := floatMP3{r}
 	if s, pos := seekOrigin(src); s != nil {
 		r.EnableSeek(s, pos)
