@@ -20,6 +20,70 @@
  VEOR V2.B16,V2.B16,V2.B16; \
  VEOR V3.B16,V3.B16,V3.B16
 
+// Four adjacent even and odd frequencies in each pass.
+TEXT ·foldedNEON(SB), NOSPLIT, $0-32
+ MOVD y+16(FP),R2
+ MOVD m+24(FP),R3
+ MOVD $2,R4
+half:
+ MOVD a+0(FP),R0
+ MOVD b+8(FP),R1
+ MOVD R3,R5
+ ADD $64,R5,R6
+ MOVD $9,R7
+ ZERO8
+term:
+ VLD1 (R5),[V4.D2,V5.D2]
+ VLD1 (R6),[V6.D2,V7.D2]
+ VLD1R.P 8(R0),[V8.D2]
+ VLD1R.P 8(R1),[V10.D2]
+ VMOV V8.B16,V9.B16
+ VMOV V10.B16,V11.B16
+ MAC8
+ ADD $128,R5
+ ADD $128,R6
+ SUBS $1,R7
+ BNE term
+ VMOV V1.B16,V4.B16
+ VMOV V2.B16,V1.B16
+ VMOV V4.B16,V2.B16
+ VST2.P [V0.D2,V1.D2],32(R2)
+ VST2.P [V2.D2,V3.D2],32(R2)
+ ADD $32,R3
+ SUBS $1,R4
+ BNE half
+ RET
+
+// FCVTAS Vn.2D, Vn.2D rounds ties away from zero before saturated narrowing.
+// SQXTN V2.2S,V0.2D; SQXTN2 V2.4S,V1.2D; SQXTN V4/V5.4H,V2.4S.
+#define FOUR(PTR,OP) \
+ VLD1.P 32(PTR),[V0.D2,V1.D2]; \
+ WORD $0x4e61c800; \
+ WORD $0x4e61c821; \
+ WORD $0x0ea14802; \
+ WORD $0x4ea14822; \
+ WORD OP
+
+TEXT ·packNEON(SB), NOSPLIT, $0-24
+ MOVD x+0(FP),R0
+ MOVD channels+8(FP),R1
+ MOVD dst+16(FP),R2
+ ADD $4608,R0,R3
+ MOVD $144,R4
+pack:
+ FOUR(R0,$0x0e614844)
+ CMP $1,R1
+ BEQ single
+ FOUR(R3,$0x0e614845)
+ VST2.P [V4.H4,V5.H4],16(R2)
+ B packed
+single:
+ VST1.P [V4.H4],8(R2)
+packed:
+ SUBS $1,R4
+ BNE pack
+ RET
+
 TEXT ·matrix(SB), NOSPLIT, $0-24
  MOVD m+0(FP),R0
  MOVD y+16(FP),R2

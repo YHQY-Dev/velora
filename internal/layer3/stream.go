@@ -21,6 +21,8 @@ type Reader struct {
 	filters                    [2]filter
 	pcm                        [4608]byte
 	ready                      []byte
+	floats                     *[2304]float32
+	pending                    []float32
 	err                        error
 	Info                       Metadata
 	skip, stop, position       int64
@@ -67,11 +69,15 @@ func (r *Reader) load(first bool) error {
 		if h[3] == 4 && h[5]&16 != 0 {
 			n += 10
 		}
-		if _, err := io.CopyN(io.Discard, r.src, int64(n)); err != nil {
-			if err == io.EOF {
-				return io.ErrUnexpectedEOF
+		for n > 0 {
+			chunk := n
+			if chunk > len(r.packet) {
+				chunk = len(r.packet)
 			}
-			return err
+			if err := full(r.src, r.packet[:chunk]); err != nil {
+				return err
+			}
+			n -= chunk
 		}
 		if err := full(r.src, h[:4]); err != nil {
 			return err
@@ -163,6 +169,22 @@ func (r *Reader) Read(dst []byte) (int, error) {
 	r.ready = r.ready[n:]
 	return n, nil
 }
+func (r *Reader) EnableFloat() { r.floats = new([2304]float32) }
+func (r *Reader) ReadFloat(dst []float32) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	for len(r.pending) == 0 && r.err == nil {
+		r.err = r.next()
+	}
+	if r.err != nil {
+		return 0, r.err
+	}
+	n := copy(dst, r.pending)
+	r.pending = r.pending[n:]
+	return n, nil
+}
+
 func (r *Reader) next() error {
 	if r.stop > 0 && r.position >= r.stop {
 		return io.EOF
@@ -189,8 +211,12 @@ func (r *Reader) next() error {
 	if r.stop > 0 && r.position+n > r.stop {
 		hi = r.stop - r.position
 	}
-	stride := int64(2 * r.Channels)
-	r.ready = r.pcm[lo*stride : hi*stride]
+	stride := int64(r.Channels)
+	if r.floats != nil {
+		r.pending = r.floats[lo*stride : hi*stride]
+	} else {
+		r.ready = r.pcm[lo*stride*2 : hi*stride*2]
+	}
 	r.position += n
 	r.size = 0
 	return nil
@@ -249,9 +275,27 @@ func (r *Reader) frame() error {
 		}
 		if r.mode != 0 {
 			stereo(&x, parts[g][1], r.table, &sf[1], r.mode, lsf)
+			// Joint stereo can populate either channel up to the larger bound.
+			n := parts[g][0].lines
+			if parts[g][1].lines > n {
+				n = parts[g][1].lines
+			}
+			parts[g][0].lines, parts[g][1].lines = n, n
 		}
+		// Reuse the spectral planes after the hybrid stage has consumed them.
 		for c := 0; c < r.Channels; c++ {
-			r.filters[c].render(parts[g][c], &x[c], r.pcm[2*(g*576*r.Channels+c):], 2*r.Channels)
+			r.filters[c].render(parts[g][c], &x[c])
+		}
+		off := g * 576 * r.Channels
+		if r.floats != nil {
+			for i, v := range x[0] {
+				r.floats[off+i*r.Channels] = float32(v / 32768)
+				if r.Channels == 2 {
+					r.floats[off+i*2+1] = float32(x[1][i] / 32768)
+				}
+			}
+		} else {
+			pack(&x, r.Channels, r.pcm[2*off:])
 		}
 	}
 	r.saved = n

@@ -58,6 +58,7 @@ func (r *Reader) SeekFrame(frame int64) error {
 	r.filters = [2]filter{}
 	r.size = 0
 	r.ready = nil
+	r.pending = nil
 	r.err = nil
 	for r.position < target {
 		if err := r.next(); err != nil {
@@ -72,7 +73,11 @@ func (r *Reader) SeekFrame(frame int64) error {
 	if r.stop > 0 && end > r.stop {
 		end = r.stop
 	}
-	keep := int(end-target) * 2 * r.Channels
-	r.ready = r.ready[len(r.ready)-keep:]
+	keep := int(end-target) * r.Channels
+	if r.floats != nil {
+		r.pending = r.pending[len(r.pending)-keep:]
+	} else {
+		r.ready = r.ready[len(r.ready)-2*keep:]
+	}
 	return nil
 }

@@ -10,6 +10,7 @@ var window [4][36]float64
 var shortDCT [6][6]float64
 var scale18 [18]float64
 var cosine18 [18][9]float64
+var folded [9][16]float64
 var even, odd [16][16]float64
 var synthesisWindow [16][32]float64
 
@@ -50,6 +51,12 @@ func init() {
 			cosine18[j][i] = math.Cos(math.Pi / 36 * float64((2*i+1)*j))
 		}
 	}
+	for j := range folded {
+		for k := 0; k < 8; k++ {
+			folded[j][k] = cosine18[2*k][j]
+			folded[j][8+k] = cosine18[2*k+1][j]
+		}
+	}
 	for i := range even {
 		for k := range even[i] {
 			a := math.Pi / 64 * float64(2*i+1)
@@ -76,10 +83,9 @@ func inverse18(in []float64, block int, wave *[36]float64) {
 		sum[i], diff[i] = a+b, a-b
 	}
 	var y [19]float64
-	for i := 0; i < 18; i += 2 {
-		y[i] = dot9(&sum, &cosine18[i])
-		y[i+1] = dot9(&diff, &cosine18[i+1])
-	}
+	dct16(&sum, &diff, &y)
+	y[16] = dot9(&sum, &cosine18[16])
+	y[17] = dot9(&diff, &cosine18[17])
 	for i := 0; i < 9; i++ {
 		a, b := y[i]+y[i+1], y[9+i]+y[10+i]
 		w := &window[block]
@@ -111,9 +117,17 @@ type filter struct {
 	overlap [32][18]float64
 	history [16][64]float64
 	head    int
+	active  int // previous granule's overlap extent
 }
 
-func (f *filter) render(p part, x *[576]float64, dst []byte, stride int) {
+func scalarDCT(a, b *[9]float64, y *[19]float64) {
+	for i := 0; i < 16; i += 2 {
+		y[i] = dot9(a, &cosine18[i])
+		y[i+1] = dot9(b, &cosine18[i+1])
+	}
+}
+
+func (f *filter) render(p part, x *[576]float64) {
 	long := 32
 	if p.block == 2 {
 		long = 0
@@ -121,18 +135,27 @@ func (f *filter) render(p part, x *[576]float64, dst []byte, stride int) {
 			long = p.split[0] / 18
 		}
 	}
-	for s := 1; s < long; s++ {
+	last := p.lines
+	for s := 1; s < long && s*18-8 < p.lines; s++ {
+		if s*18+8 > last {
+			last = s*18 + 8
+		}
 		for i, c := range alias {
 			u, v := s*18-i-1, s*18+i
 			x[u], x[v] = x[u]*c[0]-x[v]*c[1], x[v]*c[0]+x[u]*c[1]
 		}
 	}
-	last := len(x)
 	for last > 0 && x[last-1] == 0 {
 		last--
 	}
 	var slots [18][32]float64
-	for s := range f.overlap {
+	bands := (last + 17) / 18
+	extent := bands
+	if f.active > extent {
+		extent = f.active
+	}
+	f.active = bands
+	for s := 0; s < extent; s++ {
 		var wave [36]float64
 		if s*18 < last {
 			block := p.block
@@ -158,9 +181,13 @@ func (f *filter) render(p part, x *[576]float64, dst []byte, stride int) {
 	for t := range slots {
 		f.head = (f.head + 15) & 15
 		modulate(&slots[t], &f.history[f.head])
-		var samples [32]float64
-		accumulate(&f.history, f.head, &samples)
-		for k, v := range samples {
+		accumulate(&f.history, f.head, (*[32]float64)(x[32*t:]))
+	}
+}
+
+func scalarPack(x *[2][576]float64, channels int, dst []byte) {
+	for c := 0; c < channels; c++ {
+		for k, v := range x[c] {
 			// Integer conversion truncates after applying a signed half step.
 			v += math.Copysign(.5, v)
 			if v > 32767 {
@@ -168,14 +195,14 @@ func (f *filter) render(p part, x *[576]float64, dst []byte, stride int) {
 			} else if v < -32768 {
 				v = -32768
 			}
-			binary.LittleEndian.PutUint16(dst[(32*t+k)*stride:], uint16(int16(v)))
+			binary.LittleEndian.PutUint16(dst[2*(k*channels+c):], uint16(int16(v)))
 		}
 	}
 }
 
 // DCT-II symmetry: indices 16..79 consist of the upper half, a zero,
 // and two signed reflections. Only 32 distinct coefficients are needed.
-func modulate(in *[32]float64, out *[64]float64) {
+func splitModulate(in *[32]float64, out *[64]float64) {
 	var a, b, u, v [16]float64
 	for i := range a {
 		a[i], b[i] = in[i]+in[31-i], in[i]-in[31-i]
