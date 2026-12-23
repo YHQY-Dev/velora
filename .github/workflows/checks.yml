@@ -3,6 +3,31 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  public-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          # Immutable v1.0.0-rc.1 baseline, not the moving base branch.
+          ref: 08e375bb654218b48af84a942fb6ece49c37eaa0
+          path: .api-baseline
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Reject public API changes during the release freeze
+        run: |
+          go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
+          module=github.com/YHQY-Dev/velora
+          (cd .api-baseline && apidiff -m -w "$RUNNER_TEMP/before" "$module")
+          apidiff -m -w "$RUNNER_TEMP/after" "$module"
+          apidiff -m "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" > "$RUNNER_TEMP/changes"
+          cat "$RUNNER_TEMP/changes"
+          test ! -s "$RUNNER_TEMP/changes"
   check:
     runs-on: ubuntu-latest
     strategy:
