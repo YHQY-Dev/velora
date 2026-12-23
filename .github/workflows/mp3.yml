@@ -44,6 +44,7 @@ jobs:
           go test ./internal/layer3 -run '^$' -fuzz '^FuzzFrame$' -fuzztime=20s -parallel=2
           go test ./internal/layer3 -run '^$' -fuzz '^FuzzPairBatch$' -fuzztime=20s -parallel=2
           go test ./internal/opus -run '^$' -fuzz '^FuzzFrame$' -fuzztime=20s -parallel=2
+          go test ./internal/alac -run '^$' -fuzz '^FuzzElement$' -fuzztime=15s -parallel=2
           go test ./internal/aac -run '^$' -fuzz '^FuzzAccessUnit$' -fuzztime=20s -parallel=2
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
           go test . -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
