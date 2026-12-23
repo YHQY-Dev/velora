@@ -1,0 +1,240 @@
+package vorbis
+
+import (
+	"encoding/binary"
+	"math"
+
+	"github.com/YHQY-Dev/velora/internal/mdct"
+	"github.com/YHQY-Dev/velora/internal/ogg"
+)
+
+type Decoder struct {
+	Rate, Channels            int
+	src                       *ogg.Reader
+	books                     []book
+	floors                    []floor
+	residues                  []residue
+	maps                      []mapping
+	modes                     []mode
+	half                      [2]int
+	plans                     [2]*mdct.Plan
+	win                       [2][]float64
+	spectrum, curve, previous [][]float64
+	scratch                   []byte
+	work                      []float64
+	prev                      int
+	samples                   int64
+	pcm, ready                []byte
+}
+
+// Validate comment lengths without retaining untrusted metadata.
+func validComments(p []byte) bool {
+	if len(p) < 8 {
+		return false
+	}
+	vendor := binary.LittleEndian.Uint32(p)
+	if vendor > uint32(len(p)-8) {
+		return false
+	}
+	p = p[4+int(vendor):]
+	count := binary.LittleEndian.Uint32(p)
+	p = p[4:]
+	for ; count > 0; count-- {
+		if len(p) < 4 {
+			return false
+		}
+		n := binary.LittleEndian.Uint32(p)
+		if n > uint32(len(p)-4) {
+			return false
+		}
+		p = p[4+int(n):]
+	}
+	return len(p) > 0 && p[0]&1 != 0
+}
+
+func Open(src *ogg.Reader, id []byte) (*Decoder, error) {
+	if len(id) != 30 || string(id[:7]) != "\x01vorbis" || binary.LittleEndian.Uint32(id[7:]) != 0 || id[29]&1 == 0 {
+		return nil, ErrInvalid
+	}
+	d := &Decoder{src: src, Channels: int(id[11]), Rate: int(binary.LittleEndian.Uint32(id[12:]))}
+	small, big := id[28]&15, id[28]>>4
+	if small < 6 || big > 13 || small > big || d.Channels == 0 || d.Rate <= 0 {
+		return nil, ErrInvalid
+	}
+	if d.Channels > 8 {
+		return nil, ErrUnsupported
+	}
+	for _, kind := range []byte{3, 5} {
+		p, err := src.Next()
+		if err != nil {
+			return nil, err
+		}
+		if len(p.Data) < 7 || p.Data[0] != kind || string(p.Data[1:7]) != "vorbis" {
+			return nil, ErrInvalid
+		}
+		if kind == 3 && !validComments(p.Data[7:]) {
+			return nil, ErrInvalid
+		}
+		if kind == 5 {
+			if err := d.setup(p.Data[7:]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	d.half = [2]int{1 << (small - 1), 1 << (big - 1)}
+	for i, n := range d.half {
+		d.plans[i] = mdct.New(n)
+		d.win[i] = make([]float64, n)
+		for j := range d.win[i] {
+			s := math.Sin(math.Pi * .5 * (float64(j) + .5) / float64(n))
+			d.win[i][j] = math.Sin(math.Pi * .5 * s * s)
+		}
+	}
+	n := d.half[1]
+	for c := 0; c < d.Channels; c++ {
+		d.spectrum = append(d.spectrum, make([]float64, n))
+		d.curve = append(d.curve, make([]float64, n))
+		d.previous = append(d.previous, make([]float64, n))
+	}
+	d.scratch = make([]byte, n*d.Channels)
+	d.pcm = make([]byte, 2*n*d.Channels)
+	d.work = make([]float64, n*2)
+	return d, nil
+}
+func (d *Decoder) Read(dst []byte) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	for len(d.ready) == 0 {
+		p, err := d.src.Next()
+		if err != nil {
+			return 0, err
+		}
+		if err := d.decode(p); err != nil {
+			return 0, err
+		}
+	}
+	n := copy(dst, d.ready)
+	d.ready = d.ready[n:]
+	return n, nil
+}
+func (d *Decoder) decode(p ogg.Packet) error {
+	b := &cursor{data: p.Data}
+	if b.flag() {
+		return ErrInvalid
+	}
+	index := b.read(ilog(len(d.modes) - 1))
+	if index >= len(d.modes) {
+		return ErrInvalid
+	}
+	mode := d.modes[index]
+	m := &d.maps[mode.mapping]
+	size, left, right := 0, 0, 0
+	if mode.large {
+		size = 1
+		left = b.read(1)
+		right = b.read(1)
+	}
+	n := d.half[size]
+	var used, live [8]bool
+	for c := range d.spectrum {
+		d.spectrum[c] = d.spectrum[c][:n]
+		for i := range d.spectrum[c] {
+			d.spectrum[c][i] = 0
+		}
+		f := &d.floors[m.sub[m.mux[c]][0]]
+		used[c] = f.curve(b, d.books, d.curve[c][:n])
+		live[c] = used[c]
+	}
+	if b.bad {
+		return ErrInvalid
+	}
+	for _, pair := range m.pairs {
+		a, c := pair[0], pair[1]
+		if live[a] || live[c] {
+			live[a], live[c] = true, true
+		}
+	}
+	for i, sub := range m.sub {
+		var planes [8][]float64
+		var flags [8]bool
+		count := 0
+		for c, k := range m.mux {
+			if k == i {
+				planes[count], flags[count] = d.spectrum[c], live[c]
+				count++
+			}
+		}
+		d.residues[sub[1]].decode(b, d.books, planes[:count], flags[:count], d.scratch)
+		if b.bad {
+			break
+		}
+	}
+	// A residue may terminate at the packet boundary (Vorbis I §4.3.5).
+	for i := len(m.pairs) - 1; i >= 0; i-- {
+		pair := m.pairs[i]
+		uncouple(d.spectrum[pair[0]], d.spectrum[pair[1]])
+	}
+	frames := (n + d.prev) / 2
+	if d.prev == 0 {
+		frames = 0
+	}
+	if p.EOS && p.Granule >= 0 {
+		left := p.Granule - d.samples
+		if left < 0 {
+			return ErrInvalid
+		}
+		if left < int64(frames) {
+			frames = int(left)
+		}
+	}
+	for c, x := range d.spectrum {
+		w := d.work[:2*n]
+		if used[c] {
+			for i := range x {
+				x[i] *= d.curve[c][i]
+			}
+			d.plans[size].Inverse(x, w)
+		} else {
+			for i := range w {
+				w[i] = 0
+			}
+		}
+		lw, rw := d.win[left], d.win[right]
+		start := (n - len(lw)) / 2
+		end := (n - len(rw)) / 2
+		for i := 0; i < start; i++ {
+			w[i] = 0
+		}
+		for i, v := range lw {
+			w[start+i] *= v
+		}
+		for i, v := range rw {
+			w[2*n-end-1-i] *= v
+		}
+		for i := 2*n - end; i < 2*n; i++ {
+			w[i] = 0
+		}
+		for i := 0; i < frames; i++ {
+			v := 0.
+			if i < d.prev {
+				v = d.previous[c][i]
+			}
+			if j := i + (n-d.prev)/2; j >= 0 {
+				v += w[j]
+			}
+			v = math.Round(v * 32768)
+			if v < -32768 {
+				v = -32768
+			} else if v > 32767 {
+				v = 32767
+			}
+			binary.LittleEndian.PutUint16(d.pcm[2*(i*d.Channels+c):], uint16(int16(v)))
+		}
+		copy(d.previous[c], w[n:])
+	}
+	d.prev = n
+	d.samples += int64(frames)
+	d.ready = d.pcm[:frames*d.Channels*2]
+	return nil
+}
