@@ -29,7 +29,7 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 	n := 120 << lm
 	blocks := len(y) / n
 	if s.plans[lm] == nil {
-		s.plans[lm] = mdct.New(n)
+		s.plans = mdct.CELTPlans()
 	}
 	var in [120]float64
 	var work [1920]float64

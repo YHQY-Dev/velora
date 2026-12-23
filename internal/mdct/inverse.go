@@ -28,6 +28,23 @@ var bases [17]struct {
 
 // New accepts powers of two from 4 through 4096 and CELT sizes 120, 240, 480, 960.
 func New(n int) *Plan {
+	b := coefficients(n)
+	return &Plan{basis: b, work: make([]complex128, n/2)}
+}
+
+// CELTPlans share scratch within a single serial CELT synthesis path.
+func CELTPlans() (plans [4]*Plan) {
+	work := make([]complex128, 480)
+	var storage [4]Plan
+	for i := range plans {
+		n := 120 << i
+		storage[i] = Plan{basis: coefficients(n), work: work[:n/2]}
+		plans[i] = &storage[i]
+	}
+	return
+}
+
+func coefficients(n int) *basis {
 	var i int
 	switch n {
 	case 120, 240, 480, 960:
@@ -40,7 +57,7 @@ func New(n int) *Plan {
 	}
 	entry := &bases[i]
 	entry.once.Do(func() { entry.b = newBasis(n) })
-	return &Plan{basis: entry.b, work: make([]complex128, n/2)}
+	return entry.b
 }
 
 func newBasis(n int) *basis {

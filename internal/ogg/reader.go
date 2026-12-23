@@ -95,6 +95,10 @@ func (r *Reader) page() error {
 		// VBR pages often grow by only a few bytes. Round up with
 		// bounded headroom, never beyond the largest legal page body.
 		capacity := total + total/4
+		// Leave room for VBR growth on large one-second audio pages.
+		if total >= 16384 {
+			capacity = total + total/2
+		}
 		if capacity > 255*255 {
 			capacity = 255 * 255
 		}

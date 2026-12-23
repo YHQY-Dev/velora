@@ -1,0 +1,11 @@
+# Development log after P19
+
+## P20 — bounded seek memory
+
+The previous audio jobs failed on both Linux architectures: the FLAC encoder used 4608 rather than 1024 samples per block, raising workspace allocation from 25,059 to 96,736 bytes. Pin and verify the fixture block size without changing the budget. Then replace bulky AAC and Vorbis history snapshots with reconstruction from the last compressed unit, bound the heavy predictor histories separately, and measure the space/seek trade-off on the same workload. Keep the PCM comparison byte-exact against uninterrupted decoding.
+
+[Measured report](../benchmarks/audio/results/p20.md), same Windows i5-14600K setup as P19. Indexed live bytes, P19 → P20: MP3 61,592 → 54,696; Vorbis 844,688 → 372,576; AAC 607,628 → 149,264; Opus 903,632 → 404,840. All six measured streams had zero remaining allocations after the first read. This is not a promise for arbitrary page sizes. MP3 retains up to 128 reservoirs. Trade-off: MP3 seek P50 rose from 109 to 157 µs, Opus from 1.31 to 2.44 ms and P99 from 4.07 to 6.06 ms. AAC and Vorbis kept their density. The Opus history cap favors memory; revisit it with playback latency data.
+
+## P21 — decode cost
+
+Profile the 30 s Opus stream first: unrank, rotation, mixed-radix combine and synthesis dominate the decoder samples. Optimize arithmetic and memory access before adding architecture-specific variants. Compare identical inputs against the P20 binary and require exact seek and reference tests. Review the other codecs for shared hot paths.
