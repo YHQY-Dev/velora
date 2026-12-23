@@ -133,9 +133,17 @@ func (t *lookup) read(b *cursor) int {
 
 var pairs [25]lookup
 var quad lookup
-var power [8207]float64
+
+const maxMagnitude = 15 + (1 << 13) - 1
+
+// Quarter-power exponents: gain >= -210, subblock attenuation <= 56,
+// and a scale factor of at most 31 plus preemphasis of at most 3.
+var gainTable [448]float64
 
 func init() {
+	for i := range gainTable {
+		gainTable[i] = math.Exp2(float64(i-402) / 4)
+	}
 	for i, book := range books {
 		code := 0
 		for _, entry := range book {
@@ -155,8 +163,10 @@ func init() {
 		pairs[i].build()
 	}
 	quad.build()
-	for i := range power {
-		power[i] = math.Pow(float64(i), 4.0/3)
+	buildQuads()
+	for i := 0; i <= maxMagnitude; i++ {
+		v := math.Pow(float64(i), 4.0/3)
+		signedPower[2*i], signedPower[2*i+1] = v, -v
 	}
 }
 
@@ -169,10 +179,7 @@ func (b *cursor) value(v, width int) float64 {
 	if v == 15 {
 		v += b.take(width)
 	}
-	if b.take(1) != 0 {
-		return -power[v]
-	}
-	return power[v]
+	return signedPower[2*v+b.take(1)]
 }
 
 type bands struct {
@@ -188,6 +195,7 @@ var layout = [3]bands{
 
 type part struct {
 	length, count, gain, compress, block, pre, scale, quad int
+	lines                                                  int // exclusive upper bound before antialiasing
 	mixed                                                  bool
 	book, sub                                              [3]int
 	split                                                  [2]int
@@ -254,30 +262,23 @@ func (p *part) unpack(b *cursor, x *[576]float64) bool {
 			w = extension[t-16]
 			t &= 24
 		}
-		for ; i < end; i += 2 {
-			v := pairs[t].read(b)
-			x[i] = b.value(v>>4, w)
-			x[i+1] = b.value(v&15, w)
-		}
+		pairs[t].batch(b, w, x[i:end])
+		i = end
 	}
 	if b.bad {
 		return false
 	}
 	for ; i <= 572 && b.pos < b.end; i += 4 {
-		var v int
-		if p.quad == 0 {
-			v = quad.read(b)
-		} else {
-			v = 15 - b.take(4)
-		}
-		var z [4]float64
-		for j := range z {
-			z[j] = b.value(v>>(3-j)&1, 0)
-		}
-		if b.bad {
+		q := &quads[p.quad][b.peek()>>22]
+		if b.pos+q.bits > b.end {
 			break
 		}
-		copy(x[i:], z[:])
+		b.pos += q.bits
+		*(*[4]float64)(x[i:]) = q.v
+	}
+	p.lines = i
+	if p.block == 2 {
+		p.lines = 576
 	}
 	return true
 }
@@ -288,12 +289,15 @@ var pre = [22]int{11: 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0}
 func (p *part) decode(b *cursor, l *bands, reuse int, sf *factors, out *[576]float64, lsf, intensity bool) bool {
 	long, start := p.shape(lsf)
 	sf.read(b, p, reuse, lsf, intensity)
-	var x [576]float64
-	if !p.unpack(b, &x) {
+	x := out
+	if start != 13 {
+		x = &[576]float64{}
+	}
+	if !p.unpack(b, x) {
 		return false
 	}
-	for i := 0; i < long; i++ {
-		gain := math.Exp2(float64(p.gain-p.scale*(sf.long[i]+p.pre*pre[i])) / 4)
+	for i := 0; i < long && l.long[i] < p.lines; i++ {
+		gain := gainTable[402+p.gain-p.scale*(sf.long[i]+p.pre*pre[i])]
 		for j := l.long[i]; j < l.long[i+1]; j++ {
 			out[j] = gain * x[j]
 		}
@@ -301,7 +305,7 @@ func (p *part) decode(b *cursor, l *bands, reuse int, sf *factors, out *[576]flo
 	for i := start; i < 13; i++ {
 		k := 3 * l.short[i]
 		for c, s := range sf.short[i] {
-			gain := math.Exp2(float64(p.gain-8*p.sub[c]-p.scale*s) / 4)
+			gain := gainTable[402+p.gain-8*p.sub[c]-p.scale*s]
 			for j := l.short[i]; j < l.short[i+1]; j++ {
 				out[j*3+c] = x[k] * gain
 				k++

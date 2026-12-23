@@ -27,8 +27,13 @@ func (r *Reader) metadata() bool {
 	if len(p) < k+8 {
 		return false
 	}
-	tag := string(p[k : k+4])
-	if tag != "Xing" && tag != "Info" {
+	var tag string
+	switch string(p[k : k+4]) {
+	case "Xing":
+		tag = "Xing"
+	case "Info":
+		tag = "Info"
+	default:
 		return false
 	}
 	flags := u32(p[k+4:])
