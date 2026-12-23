@@ -23,11 +23,12 @@ var crc16Table = func() (t [256]uint16) {
 }()
 
 type bitReader struct {
-	src   *bufio.Reader
-	crc   uint16
-	cache uint64
-	left  int
-	err   error
+	src      *bufio.Reader
+	crc      uint16
+	consumed int64
+	cache    uint64
+	left     int
+	err      error
 }
 
 func (b *bitReader) load() {
@@ -36,6 +37,7 @@ func (b *bitReader) load() {
 		b.err = truncated(err)
 		return
 	}
+	b.consumed++
 	b.crc = b.crc<<8 ^ crc16Table[byte(b.crc>>8)^v]
 	b.cache = b.cache<<8 | uint64(v)
 	b.left += 8

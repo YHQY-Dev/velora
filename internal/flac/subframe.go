@@ -90,7 +90,13 @@ func (b *bitReader) predict(out []int64, width, kind int) error {
 	}
 	for i := order; i < len(out); i++ {
 		var sum int64
-		for j := 0; j < order; j++ {
+		j := 0
+		for ; j+4 <= order; j += 4 {
+			v := out[i-j-4 : i-j]
+			c := coeff[j : j+4]
+			sum += c[0]*v[3] + c[1]*v[2] + c[2]*v[1] + c[3]*v[0]
+		}
+		for ; j < order; j++ {
 			sum += coeff[j] * out[i-j-1]
 		}
 		out[i] += sum >> shift
@@ -122,18 +128,8 @@ func (b *bitReader) residuals(out []int64, order int) error {
 			for i := start; i < end; i++ {
 				out[i] = b.signed(width)
 			}
-		} else {
-			for i := start; i < end; i++ {
-				q := b.unary(0xffffffff >> k)
-				u := q<<k | b.take(k)
-				if b.err != nil {
-					return b.err
-				}
-				if u == 0xffffffff {
-					return ErrInvalid
-				}
-				out[i] = int64(u>>1) ^ -int64(u&1)
-			}
+		} else if err := b.rice(out[start:end], k); err != nil {
+			return err
 		}
 		if b.err != nil {
 			return b.err

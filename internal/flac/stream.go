@@ -158,8 +158,16 @@ func (r *Reader) interleave(n, layout int) error {
 			r.samples[i], r.samples[n+i] = right+b, right
 		}
 	}
-	pos := 0
-	for i := 0; i < n; i++ {
+	start := 0
+	if r.Channels == 2 {
+		var err error
+		start, err = packStereo(r.pcm, r.samples[:n], r.samples[n:2*n], r.Depth)
+		if err != nil {
+			return err
+		}
+	}
+	pos := start * r.Channels * (r.Depth / 8)
+	for i := start; i < n; i++ {
 		for c := 0; c < r.Channels; c++ {
 			v := r.samples[c*n+i]
 			if !fits(v, r.Depth) {
