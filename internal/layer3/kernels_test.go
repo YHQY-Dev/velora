@@ -142,6 +142,33 @@ func TestIntensityReservedPosition(t *testing.T) {
 	}
 }
 
+// The same position may be reserved in one partition but valid in another.
+func TestIntensityPartitionWidth(t *testing.T) {
+	for _, width := range []int{1, 2, 3, 4, 5} {
+		for _, scale := range []int{0, 1} {
+			for _, mode := range []int{1, 3} {
+				limit := (1 << width) - 1
+				for _, pos := range []int{limit - 1, limit} {
+					var sf factors
+					sf.long[0], sf.limit[0] = pos, limit
+					var x [2][576]float64
+					x[0][0] = 1
+					stereo(&x, part{compress: scale}, &lowBands[0], &sf, mode, true)
+					a, b := 1., 0.
+					if pos == limit-1 {
+						b = math.Pow(2, -float64(pos*(scale+1))/8)
+					} else if mode == 3 {
+						a, b = 1/math.Sqrt2, 1/math.Sqrt2
+					}
+					if math.Abs(x[0][0]-a) > 1e-14 || math.Abs(x[1][0]-b) > 1e-14 {
+						t.Fatalf("width %d pos %d scale %d mode %d: %g %g", width, pos, scale, mode, x[0][0], x[1][0])
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestIntensityWindows(t *testing.T) {
 	var x [2][576]float64
 	var sf factors
