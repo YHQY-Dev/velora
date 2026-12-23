@@ -1,0 +1,15 @@
+PCM bytes=69679872 sha256=aac02fafe980a3d35309a32e45b64e1b8e3d6922456cd2d3cbe207812d1771f1
+goos: windows
+goarch: amd64
+pkg: github.com/YHQY-Dev/velora/benchmarks/flac
+cpu: Intel(R) Core(TM) i5-14600K
+BenchmarkDecode/Velora         	       1	  92973300 ns/op	 749.46 MB/s	  119304 B/op	      12 allocs/op
+BenchmarkDecode/Velora         	       1	  92892100 ns/op	 750.12 MB/s	  119304 B/op	      12 allocs/op
+BenchmarkDecode/Velora         	       1	  93607500 ns/op	 744.38 MB/s	  119304 B/op	      12 allocs/op
+BenchmarkDecode/tphakala       	       1	 244885400 ns/op	 284.54 MB/s	  276184 B/op	      25 allocs/op
+BenchmarkDecode/tphakala       	       1	 244903700 ns/op	 284.52 MB/s	  276184 B/op	      25 allocs/op
+BenchmarkDecode/tphakala       	       1	 245576000 ns/op	 283.74 MB/s	  276184 B/op	      25 allocs/op
+BenchmarkDecode/mewkiz         	       1	 795652700 ns/op	  87.58 MB/s	95656784 B/op	   53314 allocs/op
+BenchmarkDecode/mewkiz         	       1	 800857700 ns/op	  87.01 MB/s	95656768 B/op	   53314 allocs/op
+BenchmarkDecode/mewkiz         	       1	 805571500 ns/op	  86.50 MB/s	95656784 B/op	   53314 allocs/op
+PASS

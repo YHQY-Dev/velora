@@ -22,20 +22,22 @@ PCM is interleaved at the original rate and channel count. WAVE and FLAC retain 
 - **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. Float and extensible WAVE are not supported.
 - **FLAC**: [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639), 1–8 channels, constant, verbatim, fixed and LPC subframes. Checks CRC-8 and CRC-16 before releasing each frame. For a separate full-stream MD5 check, call `velora.VerifyFLAC(src)` from the beginning. A missing checksum returns `ErrNoFLACDigest`.
 - **MP3 (experimental)**: MPEG-1/2/2.5 Layer III at nine rates from 8 to 48 kHz, mono, stereo, mid/side and intensity stereo, CBR or VBR, S16LE output. Call `Metadata()` on the decoder returned by `OpenMP3` for Xing, Info or VBRI frame and byte counts. Valid LAME or compatible tags enable gapless trimming. No free format or CRC verification.
-- **Ogg Vorbis (experimental)**: floor 0/1, residue 0/1/2, S16LE in Vorbis channel order, page CRC validation and final granule trimming. Same-format chained links and exact frame seeking are supported; backward seeks replay from the start. No multiplexing or Ogg FLAC. The [30-second benchmarks](docs/performance.md) took **29.16 ms** stereo and **19.42 ms** mono.
+- **Ogg Vorbis (experimental)**: floor 0/1, residue 0/1/2, S16LE in Vorbis channel order, page CRC validation and final granule trimming. Same-format chained links and exact frame seeking are supported; backward seeks replay from the start. No multiplexing or Ogg FLAC. The [30-second stereo benchmark](docs/performance.md) took **18.64 ms**.
 - **AAC-LC (experimental)**: mono and stereo S16LE via `OpenADTS(src)` or `OpenM4A(readerAt, size)`. Single-track, non-fragmented M4A supports a single normal-speed edit. Seekable streams replay for exact positioning. No SBR, PS or DRM.
 
-- **Ogg Opus (experimental)**: `OpenOgg` decodes SILK, CELT and hybrid packets to 48 kHz S16LE (mapping family 0, mono/stereo). It applies pre-skip, output gain and end trimming. The [30-second benchmarks](docs/performance.md) took **111.59 ms** stereo and **43.63 ms** mono.
+- **Ogg Opus (experimental)**: `OpenOgg` decodes SILK, CELT and hybrid packets to 48 kHz S16LE (mapping family 0, mono/stereo). It applies pre-skip, output gain and end trimming. The [30-second stereo benchmark](docs/performance.md) took **82.60 ms**.
 
 The `packets` subpackage exposes `OpenOpus` (Ogg), `OpenADTS` and `OpenM4A` (single-track, non-fragmented AAC-LC). These return **compressed packets, not PCM**. See [container scope and verification](docs/containers.md).
 
-[Paired FLAC measurements](docs/performance.md): the two 24-bit FLAC streams went from 153.04 / 278.31 ms to **104.64 / 207.20 ms** on an i5-14600K.
+[Paired FLAC measurements](docs/performance.md): the two 24-bit FLAC streams went from 103.50 / 203.41 ms on `816c7b7` to **93.94 / 162.76 ms** on an i5-14600K.
+
+The [six-format comparison](benchmarks/audio/README.md) covers full decode, first output, allocations, seeking and FFmpeg checks. The paired 30-second stereo AAC-LC benchmark took **20.85 ms**; in the auto-detected comparison AAC was still substantially slower than gen2brain/aac.
 
 For WAVE, FLAC and MP3 on seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC and MP3 build sparse indexes while decoding, so the first forward seek can require decoding all preceding frames. MP3 positions start at the first sample after trimming.
 
 For floating-point audio, use `d, err := velora.OpenMP3Float32(src)`. Its `Read([]float32)` returns a count of interleaved samples, not bytes. Full scale is 1; peaks are not clipped. Check for `velora.SeekableFloatMP3` before seeking.
 
-On an i5-14600K, decoding 30 seconds of synthetic MP3 to S16LE took **7.32 ms** for stereo CBR and **5.21 ms** for mono VBR, with 3 heap allocations per non-seekable synthetic stream. Across 11 thirty-second music excerpts, [median decode time](docs/performance.md) was **10.47 ms**, down **30.8%** from `3aa5b4b` and **15.5%** from the optimized go-mp3 fork `04b83ab`. See [Go decoder comparisons, FFmpeg checks and known differences](benchmarks/mp3/README.md).
+On an i5-14600K, decoding 30 seconds of synthetic MP3 to S16LE took **7.35 ms** for stereo CBR and **5.26 ms** for mono VBR, with 3 heap allocations per non-seekable synthetic stream. In the earlier P10 run across 11 thirty-second music excerpts, [median decode time](docs/performance.md) was **10.47 ms**, down **30.8%** from `3aa5b4b` and **15.5%** from the optimized go-mp3 fork `04b83ab`. See [Go decoder comparisons, FFmpeg checks and known differences](benchmarks/mp3/README.md).
 
 On three stereo files the optimized FLAC decoder ran **1.27–1.32×** as fast as `8b11b3d` on an i5-14600K. See [measurements and reproduction steps](benchmarks/flac/README.md) for Go peers and the separate FFmpeg CLI comparison.
 

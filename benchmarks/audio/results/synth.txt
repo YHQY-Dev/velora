@@ -1,0 +1,200 @@
+=== RUN   TestPCM
+=== RUN   TestPCM/WAVE
+    audio_test.go:194: 2646000 samples, peak 0, SNR +Inf dB
+=== RUN   TestPCM/FLAC
+    audio_test.go:194: 2646000 samples, peak 0, SNR +Inf dB
+=== RUN   TestPCM/MP3
+    audio_test.go:194: 2649600 samples, peak 1, SNR 102.62 dB
+=== RUN   TestPCM/Vorbis
+    audio_test.go:194: 2646000 samples, peak 1, SNR 109.80 dB
+=== RUN   TestPCM/AAC
+    audio_test.go:194: 2648064 samples, peak 1, SNR 109.29 dB
+=== RUN   TestPCM/Opus
+    audio_test.go:194: 2880000 samples, peak 1, SNR 95.71 dB
+--- PASS: TestPCM (2.28s)
+    --- PASS: TestPCM/WAVE (0.26s)
+    --- PASS: TestPCM/FLAC (0.29s)
+    --- PASS: TestPCM/MP3 (0.31s)
+    --- PASS: TestPCM/Vorbis (0.42s)
+    --- PASS: TestPCM/AAC (0.47s)
+    --- PASS: TestPCM/Opus (0.52s)
+=== RUN   TestPCM
+=== RUN   TestPCM/WAVE
+    audio_test.go:194: 2646000 samples, peak 0, SNR +Inf dB
+=== RUN   TestPCM/FLAC
+    audio_test.go:194: 2646000 samples, peak 0, SNR +Inf dB
+=== RUN   TestPCM/MP3
+    audio_test.go:194: 2649600 samples, peak 1, SNR 102.62 dB
+=== RUN   TestPCM/Vorbis
+    audio_test.go:194: 2646000 samples, peak 1, SNR 109.80 dB
+=== RUN   TestPCM/AAC
+    audio_test.go:194: 2648064 samples, peak 1, SNR 109.29 dB
+=== RUN   TestPCM/Opus
+    audio_test.go:194: 2880000 samples, peak 1, SNR 95.71 dB
+--- PASS: TestPCM (2.34s)
+    --- PASS: TestPCM/WAVE (0.30s)
+    --- PASS: TestPCM/FLAC (0.32s)
+    --- PASS: TestPCM/MP3 (0.31s)
+    --- PASS: TestPCM/Vorbis (0.44s)
+    --- PASS: TestPCM/AAC (0.49s)
+    --- PASS: TestPCM/Opus (0.48s)
+=== RUN   TestPCM
+=== RUN   TestPCM/WAVE
+    audio_test.go:194: 2646000 samples, peak 0, SNR +Inf dB
+=== RUN   TestPCM/FLAC
+    audio_test.go:194: 2646000 samples, peak 0, SNR +Inf dB
+=== RUN   TestPCM/MP3
+    audio_test.go:194: 2649600 samples, peak 1, SNR 102.62 dB
+=== RUN   TestPCM/Vorbis
+    audio_test.go:194: 2646000 samples, peak 1, SNR 109.80 dB
+=== RUN   TestPCM/AAC
+    audio_test.go:194: 2648064 samples, peak 1, SNR 109.29 dB
+=== RUN   TestPCM/Opus
+    audio_test.go:194: 2880000 samples, peak 1, SNR 95.71 dB
+--- PASS: TestPCM (2.27s)
+    --- PASS: TestPCM/WAVE (0.27s)
+    --- PASS: TestPCM/FLAC (0.29s)
+    --- PASS: TestPCM/MP3 (0.32s)
+    --- PASS: TestPCM/Vorbis (0.43s)
+    --- PASS: TestPCM/AAC (0.48s)
+    --- PASS: TestPCM/Opus (0.48s)
+goos: windows
+goarch: amd64
+pkg: github.com/YHQY-Dev/velora/benchmarks/audio
+cpu: Intel(R) Core(TM) i5-14600K
+BenchmarkAudio
+BenchmarkAudio/WAVE
+BenchmarkAudio/WAVE/Velora/Full
+BenchmarkAudio/WAVE/Velora/Full         	     696	    175055 ns/op	     272 B/op	      10 allocs/op
+BenchmarkAudio/WAVE/Velora/Full         	     690	    171139 ns/op	     272 B/op	      10 allocs/op
+BenchmarkAudio/WAVE/Velora/Full         	     674	    177619 ns/op	     272 B/op	      10 allocs/op
+BenchmarkAudio/WAVE/Velora/First
+BenchmarkAudio/WAVE/Velora/First        	  357301	       351.2 ns/op	     272 B/op	      10 allocs/op
+BenchmarkAudio/WAVE/Velora/First        	  373947	       333.9 ns/op	     272 B/op	      10 allocs/op
+BenchmarkAudio/WAVE/Velora/First        	  368041	       352.5 ns/op	     272 B/op	      10 allocs/op
+BenchmarkAudio/WAVE/FFmpegCLI/Full
+BenchmarkAudio/WAVE/FFmpegCLI/Full      	       2	  87469100 ns/op
+BenchmarkAudio/WAVE/FFmpegCLI/Full      	       2	  91906500 ns/op
+BenchmarkAudio/WAVE/FFmpegCLI/Full      	       2	  95337650 ns/op
+BenchmarkAudio/WAVE/Velora/Seek50
+BenchmarkAudio/WAVE/Velora/Seek50       	 9731412	        11.54 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/WAVE/Velora/Seek50       	10751242	        11.11 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/WAVE/Velora/Seek50       	10898884	        11.03 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/FLAC
+BenchmarkAudio/FLAC/Velora/Full
+BenchmarkAudio/FLAC/Velora/Full         	      12	   9668633 ns/op	   37479 B/op	      15 allocs/op
+BenchmarkAudio/FLAC/Velora/Full         	      12	   9730483 ns/op	   37479 B/op	      15 allocs/op
+BenchmarkAudio/FLAC/Velora/Full         	      12	   9874392 ns/op	   37479 B/op	      15 allocs/op
+BenchmarkAudio/FLAC/Velora/First
+BenchmarkAudio/FLAC/Velora/First        	   10000	     10937 ns/op	   37468 B/op	      15 allocs/op
+BenchmarkAudio/FLAC/Velora/First        	   12120	      9948 ns/op	   37468 B/op	      15 allocs/op
+BenchmarkAudio/FLAC/Velora/First        	   12049	     10195 ns/op	   37468 B/op	      15 allocs/op
+BenchmarkAudio/FLAC/FFmpegCLI/Full
+BenchmarkAudio/FLAC/FFmpegCLI/Full      	       2	 103470300 ns/op
+BenchmarkAudio/FLAC/FFmpegCLI/Full      	       2	  89569550 ns/op
+BenchmarkAudio/FLAC/FFmpegCLI/Full      	       2	 100882850 ns/op
+BenchmarkAudio/FLAC/Velora/Seek50
+BenchmarkAudio/FLAC/Velora/Seek50       	    2886	     38934 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/FLAC/Velora/Seek50       	    3085	     39167 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/FLAC/Velora/Seek50       	    2950	     39231 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/MP3
+BenchmarkAudio/MP3/Velora/Full
+BenchmarkAudio/MP3/Velora/Full          	      15	   7429127 ns/op	   41132 B/op	       7 allocs/op
+BenchmarkAudio/MP3/Velora/Full          	      15	   7889347 ns/op	   41132 B/op	       7 allocs/op
+BenchmarkAudio/MP3/Velora/Full          	      15	   7340593 ns/op	   41132 B/op	       7 allocs/op
+BenchmarkAudio/MP3/gen2brain/Full
+BenchmarkAudio/MP3/gen2brain/Full       	      10	  11130110 ns/op	10042942 B/op	   41419 allocs/op
+BenchmarkAudio/MP3/gen2brain/Full       	      10	  10675120 ns/op	10042942 B/op	   41419 allocs/op
+BenchmarkAudio/MP3/gen2brain/Full       	      10	  10951910 ns/op	10042944 B/op	   41419 allocs/op
+BenchmarkAudio/MP3/Velora/First
+BenchmarkAudio/MP3/Velora/First         	    8454	     15706 ns/op	   41132 B/op	       7 allocs/op
+BenchmarkAudio/MP3/Velora/First         	    8859	     16751 ns/op	   41132 B/op	       7 allocs/op
+BenchmarkAudio/MP3/Velora/First         	    7308	     15376 ns/op	   41132 B/op	       7 allocs/op
+BenchmarkAudio/MP3/gen2brain/First
+BenchmarkAudio/MP3/gen2brain/First      	    6904	     17235 ns/op	   90376 B/op	      44 allocs/op
+BenchmarkAudio/MP3/gen2brain/First      	    7916	     16883 ns/op	   90376 B/op	      44 allocs/op
+BenchmarkAudio/MP3/gen2brain/First      	    6558	     16081 ns/op	   90376 B/op	      44 allocs/op
+BenchmarkAudio/MP3/FFmpegCLI/Full
+BenchmarkAudio/MP3/FFmpegCLI/Full       	       2	  89817400 ns/op
+BenchmarkAudio/MP3/FFmpegCLI/Full       	       2	  89437750 ns/op
+BenchmarkAudio/MP3/FFmpegCLI/Full       	       2	  91533950 ns/op
+BenchmarkAudio/MP3/Velora/Seek50
+BenchmarkAudio/MP3/Velora/Seek50        	     572	    193416 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/MP3/Velora/Seek50        	     614	    197217 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/MP3/Velora/Seek50        	     621	    196934 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAudio/Vorbis
+BenchmarkAudio/Vorbis/Velora/Full
+BenchmarkAudio/Vorbis/Velora/Full       	       6	  19303700 ns/op	  912560 B/op	     249 allocs/op
+BenchmarkAudio/Vorbis/Velora/Full       	       6	  18779583 ns/op	  912560 B/op	     249 allocs/op
+BenchmarkAudio/Vorbis/Velora/Full       	       6	  18690533 ns/op	  912560 B/op	     249 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/Full
+BenchmarkAudio/Vorbis/oggvorbis/Full    	       3	  37061433 ns/op	 1499898 B/op	    9638 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/Full    	       3	  37295233 ns/op	 1499898 B/op	    9638 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/Full    	       3	  36389200 ns/op	 1499898 B/op	    9638 allocs/op
+BenchmarkAudio/Vorbis/Velora/First
+BenchmarkAudio/Vorbis/Velora/First      	     226	    504804 ns/op	  901900 B/op	     217 allocs/op
+BenchmarkAudio/Vorbis/Velora/First      	     248	    502253 ns/op	  901900 B/op	     217 allocs/op
+BenchmarkAudio/Vorbis/Velora/First      	     253	    493761 ns/op	  901900 B/op	     217 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/First
+BenchmarkAudio/Vorbis/oggvorbis/First   	     171	    700144 ns/op	  453080 B/op	     218 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/First   	     169	    733120 ns/op	  453080 B/op	     218 allocs/op
+BenchmarkAudio/Vorbis/oggvorbis/First   	     174	    703426 ns/op	  453080 B/op	     218 allocs/op
+BenchmarkAudio/Vorbis/FFmpegCLI/Full
+BenchmarkAudio/Vorbis/FFmpegCLI/Full    	       2	  79677600 ns/op
+BenchmarkAudio/Vorbis/FFmpegCLI/Full    	       2	  94038950 ns/op
+BenchmarkAudio/Vorbis/FFmpegCLI/Full    	       2	  92144800 ns/op
+BenchmarkAudio/Vorbis/Velora/Seek50
+BenchmarkAudio/Vorbis/Velora/Seek50     	      12	   9650742 ns/op	  907038 B/op	     226 allocs/op
+BenchmarkAudio/Vorbis/Velora/Seek50     	      10	  10213150 ns/op	  907043 B/op	     226 allocs/op
+BenchmarkAudio/Vorbis/Velora/Seek50     	      12	   9719108 ns/op	  907038 B/op	     226 allocs/op
+BenchmarkAudio/AAC
+BenchmarkAudio/AAC/Velora/Full
+BenchmarkAudio/AAC/Velora/Full          	       5	  23282200 ns/op	  183102 B/op	      32 allocs/op
+BenchmarkAudio/AAC/Velora/Full          	       5	  21261620 ns/op	  183102 B/op	      32 allocs/op
+BenchmarkAudio/AAC/Velora/Full          	       5	  21282020 ns/op	  183102 B/op	      32 allocs/op
+BenchmarkAudio/AAC/gen2brain/Full
+BenchmarkAudio/AAC/gen2brain/Full       	       9	  11169356 ns/op	  238760 B/op	      55 allocs/op
+BenchmarkAudio/AAC/gen2brain/Full       	      10	  10956290 ns/op	  238760 B/op	      55 allocs/op
+BenchmarkAudio/AAC/gen2brain/Full       	      10	  11046840 ns/op	  238760 B/op	      55 allocs/op
+BenchmarkAudio/AAC/Velora/First
+BenchmarkAudio/AAC/Velora/First         	    2374	     49085 ns/op	  183100 B/op	      32 allocs/op
+BenchmarkAudio/AAC/Velora/First         	    2515	     50160 ns/op	  183100 B/op	      32 allocs/op
+BenchmarkAudio/AAC/Velora/First         	    2604	     51183 ns/op	  183100 B/op	      32 allocs/op
+BenchmarkAudio/AAC/gen2brain/First
+BenchmarkAudio/AAC/gen2brain/First      	    3062	     39277 ns/op	  161032 B/op	      45 allocs/op
+BenchmarkAudio/AAC/gen2brain/First      	    3452	     39383 ns/op	  161032 B/op	      45 allocs/op
+BenchmarkAudio/AAC/gen2brain/First      	    3372	     38605 ns/op	  161032 B/op	      45 allocs/op
+BenchmarkAudio/AAC/FFmpegCLI/Full
+BenchmarkAudio/AAC/FFmpegCLI/Full       	       2	  93612100 ns/op
+BenchmarkAudio/AAC/FFmpegCLI/Full       	       2	  90069500 ns/op
+BenchmarkAudio/AAC/FFmpegCLI/Full       	       2	  89466700 ns/op
+BenchmarkAudio/AAC/Velora/Seek50
+BenchmarkAudio/AAC/Velora/Seek50        	      10	  10429370 ns/op	  178101 B/op	      26 allocs/op
+BenchmarkAudio/AAC/Velora/Seek50        	      10	  10506170 ns/op	  178101 B/op	      26 allocs/op
+BenchmarkAudio/AAC/Velora/Seek50        	      10	  10712260 ns/op	  178101 B/op	      26 allocs/op
+BenchmarkAudio/Opus
+BenchmarkAudio/Opus/Velora/Full
+BenchmarkAudio/Opus/Velora/Full         	       2	  87427700 ns/op	  505880 B/op	      81 allocs/op
+BenchmarkAudio/Opus/Velora/Full         	       2	  83422100 ns/op	  505880 B/op	      81 allocs/op
+BenchmarkAudio/Opus/Velora/Full         	       2	  83875400 ns/op	  505880 B/op	      81 allocs/op
+BenchmarkAudio/Opus/pion/Full
+BenchmarkAudio/Opus/pion/Full           	       2	  91933200 ns/op	  666752 B/op	      73 allocs/op
+BenchmarkAudio/Opus/pion/Full           	       2	  91112750 ns/op	  666752 B/op	      73 allocs/op
+BenchmarkAudio/Opus/pion/Full           	       2	  90694800 ns/op	  666752 B/op	      73 allocs/op
+BenchmarkAudio/Opus/Velora/First
+BenchmarkAudio/Opus/Velora/First        	    1158	    102616 ns/op	   95188 B/op	      33 allocs/op
+BenchmarkAudio/Opus/Velora/First        	    1225	    101953 ns/op	   95188 B/op	      33 allocs/op
+BenchmarkAudio/Opus/Velora/First        	    1231	    102197 ns/op	   95188 B/op	      33 allocs/op
+BenchmarkAudio/Opus/pion/First
+BenchmarkAudio/Opus/pion/First          	     945	    122416 ns/op	  293056 B/op	      32 allocs/op
+BenchmarkAudio/Opus/pion/First          	    1006	    125560 ns/op	  293056 B/op	      32 allocs/op
+BenchmarkAudio/Opus/pion/First          	     926	    125793 ns/op	  293056 B/op	      32 allocs/op
+BenchmarkAudio/Opus/FFmpegCLI/Full
+BenchmarkAudio/Opus/FFmpegCLI/Full      	       1	 142423600 ns/op
+BenchmarkAudio/Opus/FFmpegCLI/Full      	       1	 151687100 ns/op
+BenchmarkAudio/Opus/FFmpegCLI/Full      	       1	 146473200 ns/op
+BenchmarkAudio/Opus/Velora/Seek50
+BenchmarkAudio/Opus/Velora/Seek50       	       3	  41115233 ns/op	  382365 B/op	      56 allocs/op
+BenchmarkAudio/Opus/Velora/Seek50       	       3	  40857933 ns/op	  382365 B/op	      56 allocs/op
+BenchmarkAudio/Opus/Velora/Seek50       	       3	  42436233 ns/op	  382365 B/op	      56 allocs/op
+PASS

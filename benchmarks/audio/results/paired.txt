@@ -1,0 +1,120 @@
+MP3 base
+BenchmarkStream/Stereo         	      31	   7541784 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      44	   5386852 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 final
+BenchmarkStream/Stereo         	      32	   7390531 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      46	   5268857 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 final
+BenchmarkStream/Stereo         	      32	   7351656 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      43	   5256623 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 base
+BenchmarkStream/Stereo         	      31	   7515355 ns/op	   5299200 PCM-bytes/op	   41025 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      43	   5411291 ns/op	   2882304 PCM-bytes/op	   41025 B/op	       3 allocs/op
+MP3 base
+BenchmarkStream/Stereo         	      31	   7586377 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      44	   5402570 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 final
+BenchmarkStream/Stereo         	      32	   7566569 ns/op	   5299200 PCM-bytes/op	   41025 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      45	   5234873 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 final
+BenchmarkStream/Stereo         	      32	   7268553 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      45	   5285584 ns/op	   2882304 PCM-bytes/op	   41025 B/op	       3 allocs/op
+MP3 base
+BenchmarkStream/Stereo         	      31	   7518713 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      39	   5395844 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 base
+BenchmarkStream/Stereo         	      31	   7447665 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      42	   5273529 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+MP3 final
+BenchmarkStream/Stereo         	      32	   7237856 ns/op	   5299200 PCM-bytes/op	   41024 B/op	       3 allocs/op
+BenchmarkStream/Mono           	      45	   5248209 ns/op	   2882304 PCM-bytes/op	   41024 B/op	       3 allocs/op
+FLAC base
+BenchmarkStream/Stereo         	       2	 102872200 ns/op	  69679872 PCM-bytes/op	  123492 B/op	      14 allocs/op
+BenchmarkStream/Mono           	       1	 202843200 ns/op	 120394320 PCM-bytes/op	   47792 B/op	      16 allocs/op
+FLAC final
+BenchmarkStream/Stereo         	       3	  93760433 ns/op	  69679872 PCM-bytes/op	  122090 B/op	      13 allocs/op
+BenchmarkStream/Mono           	       2	 163126000 ns/op	 120394320 PCM-bytes/op	   43612 B/op	      14 allocs/op
+FLAC final
+BenchmarkStream/Stereo         	       3	  94612167 ns/op	  69679872 PCM-bytes/op	  122090 B/op	      13 allocs/op
+BenchmarkStream/Mono           	       2	 163136250 ns/op	 120394320 PCM-bytes/op	   43612 B/op	      14 allocs/op
+FLAC base
+BenchmarkStream/Stereo         	       2	 103685700 ns/op	  69679872 PCM-bytes/op	  123492 B/op	      14 allocs/op
+BenchmarkStream/Mono           	       1	 201936700 ns/op	 120394320 PCM-bytes/op	   47792 B/op	      16 allocs/op
+FLAC base
+BenchmarkStream/Stereo         	       2	 103818950 ns/op	  69679872 PCM-bytes/op	  123492 B/op	      14 allocs/op
+BenchmarkStream/Mono           	       1	 203653200 ns/op	 120394320 PCM-bytes/op	   47792 B/op	      16 allocs/op
+FLAC final
+BenchmarkStream/Stereo         	       3	  93944633 ns/op	  69679872 PCM-bytes/op	  122090 B/op	      13 allocs/op
+BenchmarkStream/Mono           	       2	 162759200 ns/op	 120394320 PCM-bytes/op	   43612 B/op	      14 allocs/op
+FLAC final
+BenchmarkStream/Stereo         	       3	  96666200 ns/op	  69679872 PCM-bytes/op	  122090 B/op	      13 allocs/op
+BenchmarkStream/Mono           	       2	 162710700 ns/op	 120394320 PCM-bytes/op	   43612 B/op	      14 allocs/op
+FLAC base
+BenchmarkStream/Stereo         	       2	 102615200 ns/op	  69679872 PCM-bytes/op	  123492 B/op	      14 allocs/op
+BenchmarkStream/Mono           	       1	 203932400 ns/op	 120394320 PCM-bytes/op	   47792 B/op	      16 allocs/op
+FLAC base
+BenchmarkStream/Stereo         	       2	 103503000 ns/op	  69679872 PCM-bytes/op	  123492 B/op	      14 allocs/op
+BenchmarkStream/Mono           	       1	 203413600 ns/op	 120394320 PCM-bytes/op	   47792 B/op	      16 allocs/op
+FLAC final
+BenchmarkStream/Stereo         	       3	  93567833 ns/op	  69679872 PCM-bytes/op	  122090 B/op	      13 allocs/op
+BenchmarkStream/Mono           	       2	 161619500 ns/op	 120394320 PCM-bytes/op	   43612 B/op	      14 allocs/op
+Vorbis base
+BenchmarkStream/Stereo         	       7	  29062957 ns/op	   5292000 PCM-bytes/op	  912565 B/op	     249 allocs/op
+Vorbis final
+BenchmarkStream/Stereo         	      12	  18432933 ns/op	   5292000 PCM-bytes/op	  912564 B/op	     249 allocs/op
+Vorbis final
+BenchmarkStream/Stereo         	      12	  18588117 ns/op	   5292000 PCM-bytes/op	  912564 B/op	     249 allocs/op
+Vorbis base
+BenchmarkStream/Stereo         	       7	  29317543 ns/op	   5292000 PCM-bytes/op	  912565 B/op	     249 allocs/op
+Vorbis base
+BenchmarkStream/Stereo         	       7	  29358386 ns/op	   5292000 PCM-bytes/op	  912565 B/op	     249 allocs/op
+Vorbis final
+BenchmarkStream/Stereo         	      13	  18641200 ns/op	   5292000 PCM-bytes/op	  912564 B/op	     249 allocs/op
+Vorbis final
+BenchmarkStream/Stereo         	      12	  18817417 ns/op	   5292000 PCM-bytes/op	  912562 B/op	     249 allocs/op
+Vorbis base
+BenchmarkStream/Stereo         	       8	  29058162 ns/op	   5292000 PCM-bytes/op	  912566 B/op	     249 allocs/op
+Vorbis base
+BenchmarkStream/Stereo         	       8	  28917150 ns/op	   5292000 PCM-bytes/op	  912566 B/op	     249 allocs/op
+Vorbis final
+BenchmarkStream/Stereo         	      12	  18697650 ns/op	   5292000 PCM-bytes/op	  912564 B/op	     249 allocs/op
+AAC base
+BenchmarkStream/Stereo         	       7	  32344643 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC final
+BenchmarkStream/Stereo         	      10	  20852660 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC final
+BenchmarkStream/Stereo         	      10	  20798170 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC base
+BenchmarkStream/Stereo         	       7	  32191271 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC base
+BenchmarkStream/Stereo         	       7	  32537700 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC final
+BenchmarkStream/Stereo         	      10	  21034240 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC final
+BenchmarkStream/Stereo         	      10	  20757010 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC base
+BenchmarkStream/Stereo         	       7	  32606629 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC base
+BenchmarkStream/Stereo         	       7	  32303086 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+AAC final
+BenchmarkStream/Stereo         	      10	  20890430 ns/op	   5296128 PCM-bytes/op	  183100 B/op	      32 allocs/op
+Opus base
+BenchmarkStream/Stereo         	       2	 111499350 ns/op	   5760000 PCM-bytes/op	  505880 B/op	      81 allocs/op
+Opus final
+BenchmarkStream/Stereo         	       3	  82377000 ns/op	   5760000 PCM-bytes/op	  505882 B/op	      81 allocs/op
+Opus final
+BenchmarkStream/Stereo         	       3	  82470700 ns/op	   5760000 PCM-bytes/op	  505882 B/op	      81 allocs/op
+Opus base
+BenchmarkStream/Stereo         	       2	 111973000 ns/op	   5760000 PCM-bytes/op	  505880 B/op	      81 allocs/op
+Opus base
+BenchmarkStream/Stereo         	       2	 111646000 ns/op	   5760000 PCM-bytes/op	  505880 B/op	      81 allocs/op
+Opus final
+BenchmarkStream/Stereo         	       3	  83934500 ns/op	   5760000 PCM-bytes/op	  505882 B/op	      81 allocs/op
+Opus final
+BenchmarkStream/Stereo         	       3	  82982767 ns/op	   5760000 PCM-bytes/op	  505882 B/op	      81 allocs/op
+Opus base
+BenchmarkStream/Stereo         	       2	 115131000 ns/op	   5760000 PCM-bytes/op	  505880 B/op	      81 allocs/op
+Opus base
+BenchmarkStream/Stereo         	       2	 111888700 ns/op	   5760000 PCM-bytes/op	  505880 B/op	      81 allocs/op
+Opus final
+BenchmarkStream/Stereo         	       3	  82604333 ns/op	   5760000 PCM-bytes/op	  505882 B/op	      81 allocs/op

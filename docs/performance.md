@@ -1,5 +1,23 @@
 # Audio decoder measurements
 
+## P11–P13: native kernels and multi-format decoding
+
+Windows/amd64, i5-14600K, Go 1.27.0. Median ms per complete decode; five pairs alternating order against `816c7b7`, `BenchmarkStream -cpu=1 -benchtime=200ms`. Inputs: the 30 s synthetic streams used by the codec benchmarks and the same two **full-length** external 24-bit stereo FLAC tracks described below. The FLAC rows are different songs, not controlled sample-rate comparisons. In the [raw paired timings](../benchmarks/audio/results/paired.txt) `base` is `816c7b7`, `final` is this change, and the FLAC `Mono` slot was repurposed for the 96 kHz stereo track. See [peer comparisons, first reads, seeks and accuracy](../benchmarks/audio/README.md) for a separate, auto-detected workload.
+
+| Input | Before | After | Time saved | Target (ms) |
+|---|---:|---:|---:|---:|
+| MP3 stereo | 7.519 | 7.352 | 2.2% | 7 |
+| MP3 mono | 5.396 | 5.257 | 2.6% | — |
+| FLAC 44.1 kHz | 103.503 | 93.945 | 9.2% | 85 |
+| FLAC 96 kHz | 203.414 | 162.759 | 20.0% | 170 |
+| Vorbis stereo | 29.063 | 18.641 | 35.9% | 20 |
+| ADTS AAC-LC stereo | 32.345 | 20.853 | 35.5% | 22 |
+| Ogg Opus stereo | 111.889 | 82.604 | 26.2% | 60 |
+
+MP3's small change is close to run-to-run variation. Its AVX2 synthesis now loads preordered columns. FLAC uses bounded Rice groups and order-specific prediction for orders 5–8; a vector reduction for order 8 lost to scalar unrolling. AAC caches short spectral prefixes, Vorbis uses incremental floor interpolation, and Opus specializes low-dimensional PVQ, angle decoding and overlap processing. These three formats also share the first MDCT butterfly optimization and vector stereo packing. All eleven external FLAC decodes matched the previous PCM hashes.
+
+ARM64 now shares MP3 pair plans, uses a fused long-block path and wider NEON synthesis, and has CLZ Rice decoding, parallel LPC sums and stereo PCM packing. The [previous native job](https://github.com/YHQY-Dev/velora/actions/runs/51293038894/job/158448843380) measured **30.89/19.29 ms** for MP3 stereo/mono. Cross-compilation and emulated kernel checks do **not** establish a speedup. Native comparisons and peer reports run on the next GitHub Actions build; the 20–35% ARM64 goal is unverified.
+
 ## P10: MP3 to S16LE on amd64
 
 Windows/amd64, i5-14600K, Go 1.27.0, `-cpu=1`. Median milliseconds per stream; lower is better. Five rounds rotated the starting decoder. Each measurement decoded the whole input eight times (once for the full song), including construction and draining a non-seekable memory stream to a reused buffer. File I/O and transcoding were outside timing. The external comparator is the **optimized go-mp3 fork**, not upstream v0.3.4.

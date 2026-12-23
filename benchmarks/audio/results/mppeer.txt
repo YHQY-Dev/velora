@@ -1,0 +1,20 @@
+goos: windows
+goarch: amd64
+pkg: github.com/YHQY-Dev/velora/benchmarks/mp3
+cpu: Intel(R) Core(TM) i5-14600K
+BenchmarkDecode/Velora_S16         	       5	   7313580 ns/op	   2649600 samples	   41024 B/op	       3 allocs/op
+BenchmarkDecode/Velora_S16         	       5	   7233760 ns/op	   2649600 samples	   41024 B/op	       3 allocs/op
+BenchmarkDecode/Velora_S16         	       5	   7294840 ns/op	   2649600 samples	   41024 B/op	       3 allocs/op
+BenchmarkDecode/Old_S16            	       5	   9885720 ns/op	   2649600 samples	   40489 B/op	       6 allocs/op
+BenchmarkDecode/Old_S16            	       5	  10003440 ns/op	   2649600 samples	   40480 B/op	       6 allocs/op
+BenchmarkDecode/Old_S16            	       5	   9906700 ns/op	   2649600 samples	   40480 B/op	       6 allocs/op
+BenchmarkDecode/Velora_F32         	       5	   7409140 ns/op	   2649600 samples	   49216 B/op	       3 allocs/op
+BenchmarkDecode/Velora_F32         	       5	   7319300 ns/op	   2649600 samples	   49216 B/op	       3 allocs/op
+BenchmarkDecode/Velora_F32         	       5	   7166020 ns/op	   2649600 samples	   49216 B/op	       3 allocs/op
+BenchmarkDecode/gen2brain_F32      	       5	  11091420 ns/op	   2649600 samples	10042944 B/op	   41419 allocs/op
+BenchmarkDecode/gen2brain_F32      	       5	  10776240 ns/op	   2649600 samples	10042944 B/op	   41419 allocs/op
+BenchmarkDecode/gen2brain_F32      	       5	  10793940 ns/op	   2649600 samples	10042944 B/op	   41419 allocs/op
+BenchmarkDecode/tphakala_F32       	       5	  13679640 ns/op	   2649600 samples	       0 B/op	       0 allocs/op
+BenchmarkDecode/tphakala_F32       	       5	  13594200 ns/op	   2649600 samples	       0 B/op	       0 allocs/op
+BenchmarkDecode/tphakala_F32       	       5	  13593600 ns/op	   2649600 samples	       0 B/op	       0 allocs/op
+PASS
