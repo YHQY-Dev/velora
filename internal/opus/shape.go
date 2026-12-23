@@ -36,20 +36,33 @@ func (r *Range) angle(q int, stereo, uniform bool) int {
 		total = (half+1)*3 + half
 	}
 	rank, unit := r.rank(uint32(total))
-	lo := 0
-	for j := 0; j <= q; j++ {
-		weight := 1 + min(j, q-j)
-		if stereo {
-			weight = 1 + 2*flag(j <= half)
+	// Stereo uses two constant densities. For a triangular distribution,
+	// mirror the second half and invert the cumulative triangular number.
+	v := int(rank)
+	j, lo, width := 0, 0, 1
+	if stereo {
+		split := 3 * (half + 1)
+		if v < split {
+			j = v / 3
+			lo = 3 * j
+			width = 3
+		} else {
+			j = half + 1 + v - split
+			lo = v
 		}
-		if int(rank) < lo+weight {
-			r.update(uint32(lo), uint32(lo+weight), uint32(total), unit)
-			return j
+	} else {
+		mirror := v >= (half+1)*(half+2)/2
+		if mirror {
+			v = total - 1 - v
 		}
-		lo += weight
+		j = (int(math.Sqrt(float64(8*v+1))) - 1) / 2
+		lo, width = j*(j+1)/2, j+1
+		if mirror {
+			j, lo = q-j, total-lo-width
+		}
 	}
-	r.bad = true
-	return 0
+	r.update(uint32(lo), uint32(lo+width), uint32(total), unit)
+	return j
 }
 func (l *layout) split(i, n, lm, budget, blocks int, stereo bool) (angle, delta, cost int, invert bool) {
 	log := logn400[i] + lm*8
@@ -189,7 +202,7 @@ func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
 	}
 	angle, delta, cost, invert := l.split(i, n, l.lm, budget, blocks, true)
 	budget -= cost
-	u, v := math.Cos(float64(angle)*math.Pi/32768), math.Sin(float64(angle)*math.Pi/32768)
+	v, u := math.Sincos(float64(angle) * math.Pi / 32768)
 	if n == 2 {
 		mid, side := x, y
 		if angle > 8192 {
@@ -229,13 +242,20 @@ func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
 	}
 	// Fold the mid vector before stereo mixing and channel normalization.
 	scale := math.Sqrt(float64(n))
+	le, re := 1e-30, 1e-30
 	for k := range x {
 		folded[k] = x[k] * scale
 		m, s := x[k]*u, y[k]*v
-		x[k], y[k] = m-s, m+s
+		a, b := m-s, m+s
+		x[k], y[k] = a, b
+		le += a * a
+		re += b * b
 	}
-	normalize(x, 1)
-	normalize(y, float64(1-2*flag(invert)))
+	left, right := 1/math.Sqrt(le), float64(1-2*flag(invert))/math.Sqrt(re)
+	for k := range x {
+		x[k] *= left
+		y[k] *= right
+	}
 }
 func (l *layout) shapes(x *[2][960]float64) {
 	r := l.r

@@ -24,8 +24,39 @@ var counts = func() (v [177][129]uint32) {
 func unrank(x []float64, k int, idx uint32) {
 	for j := range x {
 		n := len(x) - j
-		a := counts[n-1][k]
-		p := uint32((uint64(a) + uint64(counts[n][k])) / 2)
+		// With one pulse the positive axes precede the negative axes
+		// in reverse order. The two-dimensional shell has four edges.
+		if k <= 1 {
+			tail := x[j:]
+			for i := range tail {
+				tail[i] = 0
+			}
+			if k == 1 {
+				if int(idx) < n {
+					x[j+int(idx)] = 1
+				} else {
+					x[j+2*n-1-int(idx)] = -1
+				}
+			}
+			return
+		}
+		if n == 2 {
+			sign := 1
+			if idx >= uint32(2*k+1) {
+				idx -= uint32(2*k + 1)
+				sign = -1
+			}
+			tail := int(idx+1) / 2
+			x[j] = float64(sign * (k - tail))
+			if idx&1 == 0 {
+				tail = -tail
+			}
+			x[j+1] = float64(tail)
+			return
+		}
+		row := &counts[n-1]
+		a := row[k]
+		p := (counts[n][k]-a)/2 + a
 		s := 1
 		if idx >= p {
 			s = -1
@@ -33,9 +64,16 @@ func unrank(x []float64, k int, idx uint32) {
 		}
 		p -= a
 		old := k
-		for p > idx && k > 0 {
-			k--
-			p -= counts[n-1][k]
+		// For three dimensions V(2,k)=4k. Invert the cumulative
+		// shell size instead of walking as many as 128 pulse counts.
+		if n == 3 && idx > 0 {
+			k = (1 + int(math.Sqrt(float64(2*idx-1)))) / 2
+			p = uint32(1 + 2*k*(k-1))
+		} else {
+			for p > idx && k > 0 {
+				k--
+				p -= row[k]
+			}
 		}
 		idx -= p
 		x[j] = float64(s * (old - k))
@@ -81,15 +119,24 @@ func spread(x []float64, blocks, k, mode int) {
 	}
 }
 func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, low []float64) {
-	q := 0
-	cost := 0
-	for i := 1; i <= cache[0]; i++ {
-		next := cache[i] + 1
-		if cost+next >= bits*2 || next > l.remaining {
-			break
+	// Costs and their adjacent midpoints are both monotonic.
+	q, hi := 0, cache[0]+1
+	for q+1 < hi {
+		i := (q + hi) / 2
+		prev := 0
+		if i > 1 {
+			prev = cache[i-1] + 1
 		}
-		cost = next
-		q = i
+		next := cache[i] + 1
+		if prev+next >= bits*2 || next > l.remaining {
+			hi = i
+		} else {
+			q = i
+		}
+	}
+	cost := 0
+	if q > 0 {
+		cost = cache[q] + 1
 	}
 	l.remaining -= cost
 	if q == 0 {
@@ -131,16 +178,22 @@ func permute(x []float64, blocks int, long, inverse bool) {
 	var tmp [176]float64
 	copy(tmp[:], x)
 	n := len(x) / blocks
-	for i := range x {
-		k := i % blocks
+	for col := 0; col < blocks; col++ {
+		k := col
 		if long {
 			k = orderyTable[blocks-2+k]
 		}
-		j := k*n + i/blocks
+		j := k * n
 		if inverse {
-			x[j] = tmp[i]
+			for i := col; i < len(x); i += blocks {
+				x[j] = tmp[i]
+				j++
+			}
 		} else {
-			x[i] = tmp[j]
+			for i := col; i < len(x); i += blocks {
+				x[i] = tmp[j]
+				j++
+			}
 		}
 	}
 }

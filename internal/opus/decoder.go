@@ -2,6 +2,7 @@ package opus
 
 import (
 	"encoding/binary"
+	"github.com/YHQY-Dev/velora/internal/pcm"
 	"github.com/YHQY-Dev/velora/packets"
 	"math"
 )
@@ -75,6 +76,10 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 		var out [2][2880]float64
 		if err = d.frame(f, toc>>3, coded, n, &out); err != nil {
 			return err
+		}
+		if coded == 2 && ch == 2 {
+			pcm.Stereo(d.pcm[j*n*step:], out[0][:n], out[1][:n], d.gain, false)
+			continue
 		}
 		for i := 0; i < n; i++ {
 			for c := 0; c < ch; c++ {

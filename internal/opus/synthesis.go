@@ -31,25 +31,28 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 	if s.plans[lm] == nil {
 		s.plans[lm] = mdct.New(n)
 	}
-	var in [960]float64
+	var in [120]float64
 	var work [1920]float64
 	var data [1984]float64
 	copy(data[:], s.past[c][:])
 	for j := 0; j < blocks; j++ {
-		for i := 0; i < n; i++ {
-			in[i] = x[i*blocks+j]
-		}
-		s.plans[lm].Inverse(in[:n], work[:n*2])
-		z := work[(n-120)/2:]
-		for i := 0; i < n; i++ {
-			v := z[i]
-			if i < 120 {
-				v = window[i]*v + s.overlap[c][i]
-				s.overlap[c][i] = z[n+i] * window[119-i]
+		bins := x
+		if blocks > 1 {
+			for i := range in {
+				in[i] = x[i*blocks+j]
 			}
-			data[1024+j*n+i] = v
+			bins = in[:]
 		}
+		s.plans[lm].Inverse(bins, work[:n*2])
+		z := work[(n-120)/2:]
+		dst := data[1024+j*n : 1024+(j+1)*n]
+		for i, w := range window {
+			dst[i] = w*z[i] + s.overlap[c][i]
+			s.overlap[c][i] = z[n+i] * window[119-i]
+		}
+		copy(dst[120:], z[120:n])
 	}
+	memory := s.memory[c]
 	for j := range y {
 		i := 1024 + j
 		a, b := s.current, l.filter
@@ -62,9 +65,10 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 			v = w*w*v + (1-w*w)*a.apply(data[:], i)
 		}
 		data[i] += v
-		s.memory[c] = data[i] + .850006103515625*s.memory[c]
-		y[j] += s.memory[c]
+		memory = data[i] + .850006103515625*memory
+		y[j] += memory
 	}
+	s.memory[c] = memory
 	copy(s.past[c][:], data[len(y):])
 }
 
