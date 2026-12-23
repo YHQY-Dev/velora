@@ -21,7 +21,7 @@ func TestWindows(t *testing.T) {
 // Check an impulse in each window against the cosine definition without
 // relying on FFT, including short-to-long overlap across frame boundaries.
 func TestTransitions(t *testing.T) {
-	f := NewFilter()
+	f := &Filter{synthesis: newSynthesis()}
 	var prev [1024]float64
 	last := 0
 	for step, seq := range []Sequence{OnlyLong, LongStart, EightShort, EightShort, LongStop, OnlyLong} {

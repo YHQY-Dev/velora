@@ -28,7 +28,7 @@ func New(rate, channels int) (*Decoder, error) {
 	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
 	// Channels render serially. Overlap is private, FFT scratch is reusable.
 	d.filter = make([]Filter, channels)
-	d.filter[0] = *NewFilter()
+	d.filter[0].synthesis = newSynthesis()
 	if channels == 2 {
 		d.filter[1].synthesis = d.filter[0].synthesis
 	}
