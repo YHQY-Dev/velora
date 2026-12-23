@@ -144,11 +144,14 @@ func (c *channel) sections(b *bits, gain int) {
 	}
 }
 
-var powers [8192]float64
+const powerLimit = 8192
+
+var powers [2 * powerLimit]float64
 
 func init() {
-	for i := range powers {
-		powers[i] = math.Pow(float64(i), 4./3)
+	for i := 1; i < powerLimit; i++ {
+		v := math.Pow(float64(i), 4./3)
+		powers[powerLimit+i], powers[powerLimit-i] = v, -v
 	}
 }
 func (c *channel) parse(b *bits, rate int, common *layout) {
@@ -204,17 +207,11 @@ func (c *channel) parse(b *bits, rate int, common *layout) {
 			if id == 0 || id >= 13 {
 				continue
 			}
-			step := 2
-			if id < 5 {
-				step = 4
-			}
 			for w := 0; w < c.lengths[g]; w++ {
 				base := offset + w*128
-				for j := base + c.bands[k]; j < base+c.bands[k+1]; j += step {
-					b.vector(id, c.quant[j:j+step])
-					if b.bad {
-						return
-					}
+				b.vectors(id, c.quant[base+c.bands[k]:base+c.bands[k+1]])
+				if b.bad {
+					return
 				}
 			}
 		}
@@ -227,7 +224,7 @@ func (c *channel) parse(b *bits, rate int, common *layout) {
 		} else {
 			*v -= amp[j]
 		}
-		if *v <= -len(powers) || *v >= len(powers) {
+		if *v <= -powerLimit || *v >= powerLimit {
 			b.bad = true
 			return
 		}
@@ -258,12 +255,7 @@ func (c *channel) reconstruct(seed *uint32) {
 					}
 				default:
 					for i := lo; i < hi; i++ {
-						v := c.quant[i]
-						if v < 0 {
-							c.spec[i] = -powers[-v] * p.gain
-						} else {
-							c.spec[i] = powers[v] * p.gain
-						}
+						c.spec[i] = powers[powerLimit+c.quant[i]] * p.gain
 					}
 				}
 			}

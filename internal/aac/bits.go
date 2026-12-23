@@ -50,7 +50,9 @@ type vectorPrefix struct {
 	length uint8
 }
 
-var vectors [11][2048]vectorPrefix
+const prefixBits = 13
+
+var vectors [11][1 << prefixBits]vectorPrefix
 
 func init() {
 	for i, order := range trees {
@@ -99,10 +101,10 @@ func init() {
 			size = 4
 		}
 		for j := range vectors[i-1] {
-			b := bits{data: []byte{byte(j >> 3), byte(j << 5)}}
+			b := bits{data: []byte{byte(j >> (prefixBits - 8)), byte(j << (16 - prefixBits))}}
 			var dst [4]int
 			b.vectorSlow(i, dst[:size])
-			if !b.bad && b.pos <= 11 {
+			if !b.bad && b.pos <= prefixBits {
 				p := &vectors[i-1][j]
 				p.length = uint8(b.pos)
 				for k, v := range dst {
@@ -128,20 +130,39 @@ func (b *bits) symbol(id int) int {
 	}
 	return ^node
 }
-func (b *bits) vector(id int, dst []int) {
-	if i := b.pos >> 3; !b.bad && i+4 <= len(b.data) {
-		key := binary.BigEndian.Uint32(b.data[i:]) << (b.pos & 7) >> 21
-		p := vectors[id-1][key]
-		if p.length != 0 {
-			b.pos += int(p.length)
-			dst[0], dst[1] = int(p.values[0]), int(p.values[1])
-			if len(dst) == 4 {
-				dst[2], dst[3] = int(p.values[2]), int(p.values[3])
+
+// Decode a whole scalefactor band against one codebook. A complete
+// prefix includes all sign bits; long escapes still use the checked tree.
+func (b *bits) vectors(id int, dst []int) {
+	table := &vectors[id-1]
+	step := 2
+	if id <= 4 {
+		step = 4
+	}
+	pos := b.pos
+	for len(dst) > 0 {
+		if i := pos >> 3; i+4 <= len(b.data) {
+			key := binary.BigEndian.Uint32(b.data[i:]) << (pos & 7) >> (32 - prefixBits)
+			p := &table[key]
+			if p.length != 0 {
+				pos += int(p.length)
+				dst[0], dst[1] = int(p.values[0]), int(p.values[1])
+				if step == 4 {
+					dst[2], dst[3] = int(p.values[2]), int(p.values[3])
+				}
+				dst = dst[step:]
+				continue
 			}
+		}
+		b.pos = pos
+		b.vectorSlow(id, dst[:step])
+		if b.bad {
 			return
 		}
+		pos = b.pos
+		dst = dst[step:]
 	}
-	b.vectorSlow(id, dst)
+	b.pos = pos
 }
 func (b *bits) vectorSlow(id int, dst []int) {
 	v := b.symbol(id)
