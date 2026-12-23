@@ -55,7 +55,7 @@ jobs:
         # Only Go's race detector requires the native toolchain.
         env:
           CGO_ENABLED: '1'
-        run: go test -race -count=1 -run '^TestFragmented' .
+        run: go test -race -count=1 ./...
       - name: FFmpeg PCM, float output and seeks
         working-directory: candidate/benchmarks/mp3
         run: go test ./... -count=1
