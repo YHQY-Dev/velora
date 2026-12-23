@@ -21,10 +21,12 @@ PCM is interleaved at the original rate and channel count. WAVE and FLAC retain 
 
 - **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. Float and extensible WAVE are not supported.
 - **FLAC**: [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639), 1–8 channels, constant, verbatim, fixed and LPC subframes. Checks CRC-8 and CRC-16 before releasing each frame. For a separate full-stream MD5 check, call `velora.VerifyFLAC(src)` from the beginning. A missing checksum returns `ErrNoFLACDigest`.
-- **MP3 (experimental)**: MPEG-1 Layer III at 32, 44.1 or 48 kHz, mono, stereo and mid/side, CBR or VBR, signed 16-bit output. No MPEG-2/2.5, intensity stereo, free format, CRC verification, seeking or gapless trimming.
+- **MP3 (experimental)**: MPEG-1/2/2.5 Layer III at nine rates from 8 to 48 kHz, mono, stereo, mid/side and intensity stereo, CBR or VBR, S16LE output. Call `Metadata()` on the decoder returned by `OpenMP3` for Xing, Info or VBRI frame and byte counts. Valid LAME or compatible tags enable gapless trimming. No free format or CRC verification.
 - Ogg FLAC and mid-stream format changes are not supported.
 
-For WAVE and FLAC on seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC builds a sparse index as it decodes, so the first forward seek can require decoding all preceding frames.
+For WAVE, FLAC and MP3 on seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC and MP3 build sparse indexes while decoding, so the first forward seek can require decoding all preceding frames. MP3 positions start at the first sample after trimming.
+
+On two 30-second synthetic MP3 streams, decoding ran **6.50–8.29×** as fast as `35e47af` on an i5-14600K. Heap allocations per full stream dropped from 2,306–2,508 to 6. See [Go decoder comparisons, FFmpeg checks and known differences](benchmarks/mp3/README.md).
 
 On three stereo files the optimized FLAC decoder ran **1.89–2.16×** as fast as `befd2d3` on an i5-14600K. See [measurements and reproduction steps](benchmarks/flac/README.md) for Go peers and the separate FFmpeg CLI comparison.
 
