@@ -23,8 +23,10 @@ func New(rate, channels int) (*Decoder, error) {
 		return nil, ErrUnsupported
 	}
 	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
-	for i := 0; i < channels; i++ {
-		d.filter[i] = NewFilter()
+	// Channels render serially. Overlap is private, FFT scratch is reusable.
+	d.filter[0] = NewFilter()
+	if channels == 2 {
+		d.filter[1] = &Filter{large: d.filter[0].large, small: d.filter[0].small}
 	}
 	return d, nil
 }

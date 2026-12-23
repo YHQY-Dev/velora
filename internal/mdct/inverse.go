@@ -5,19 +5,47 @@ import (
 	"math"
 	"math/bits"
 	"math/cmplx"
+	"sync"
 )
 
 // Plan owns its scratch space. Use one per stream and block size.
 type Plan struct {
-	roots, twist, work []complex128
-	order              []int
-	phase              []complex128
+	*basis
+	work []complex128
 }
 
-// New prepares a transform of n spectral bins, a power of two >= 4 or 120, 240, 480, 960.
+type basis struct {
+	roots, twist []complex128
+	order        []int
+	phase        []complex128
+}
+
+// Cache only the finite set of legal codec sizes. Streams never share work.
+var bases [17]struct {
+	once sync.Once
+	b    *basis
+}
+
+// New accepts powers of two from 4 through 4096 and CELT sizes 120, 240, 480, 960.
 func New(n int) *Plan {
+	var i int
+	switch n {
+	case 120, 240, 480, 960:
+		i = 13 + bits.TrailingZeros(uint(n/120))
+	default:
+		if n < 4 || n > 4096 || n&(n-1) != 0 {
+			panic("invalid transform size")
+		}
+		i = bits.TrailingZeros(uint(n))
+	}
+	entry := &bases[i]
+	entry.once.Do(func() { entry.b = newBasis(n) })
+	return &Plan{basis: entry.b, work: make([]complex128, n/2)}
+}
+
+func newBasis(n int) *basis {
 	m := n / 2
-	p := &Plan{roots: make([]complex128, m), twist: make([]complex128, m), work: make([]complex128, m), order: make([]int, m)}
+	p := &basis{twist: make([]complex128, m), order: make([]int, m)}
 	span := m
 	if m%15 == 0 {
 		span = m / 15
@@ -34,6 +62,7 @@ func New(n int) *Plan {
 		p.order[j] = block*span + int(bits.Reverse(uint(j/(m/span)))>>(bits.UintSize-bits.Len(uint(span-1))))
 		p.twist[j] = cmplx.Rect(1, math.Pi/float64(n)*(float64(j)+.125))
 	}
+	p.roots = make([]complex128, span)
 	// Contiguous stage roots avoid strided loads in the butterfly loop.
 	for h := 1; h < span; h *= 2 {
 		for j := 0; j < h; j++ {
