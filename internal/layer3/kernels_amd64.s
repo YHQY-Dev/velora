@@ -124,10 +124,8 @@ mono:
 // Compute even and odd columns together. Interleave each group of eight
 // coefficients, then scatter its forward and reversed signed reflections.
 #define JOIN(E,O) \
- VUNPCKLPD O,E,Y8; \
- VUNPCKHPD O,E,Y9; \
- VPERM2F128 $0x20,Y9,Y8,Y10; \
- VPERM2F128 $0x31,Y9,Y8,Y11
+ VUNPCKLPD O,E,Y10; \
+ VUNPCKHPD O,E,Y11
 #define REFLECT(L,H) \
  VSUBPD Y10,Y15,Y10; \
  VSUBPD Y11,Y15,Y11; \
@@ -151,8 +149,8 @@ slot:
  LEAQ (R11)(R10*1),DX
  MOVQ R8,AX
  LEAQ 248(AX),BX
- LEAQ ·even(SB),SI
- LEAQ ·odd(SB),DI
+ LEAQ ·columns(SB),SI
+ LEAQ 2048(SI),DI
  VXORPD Y0,Y0,Y0
  VXORPD Y1,Y1,Y1
  VXORPD Y2,Y2,Y2

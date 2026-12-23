@@ -66,6 +66,7 @@ func init() {
 			odd[i][k] = math.Cos(a * float64(2*k+1))
 		}
 	}
+	prepareMatrix()
 	for i, v := range weights {
 		synthesisWindow[i/32][i%32] = float64(v) * .5
 	}
@@ -78,16 +79,19 @@ func dot9(a, b *[9]float64) float64 {
 // Reduce the 36-point IMDCT to a DCT-IV of length 18. After scaling,
 // adjacent DCT-II coefficients sum to one DCT-IV coefficient. Folding
 // input pairs around the midpoint halves each even/odd dot product.
-func inverse18(in []float64, block int, wave *[36]float64) {
+func longCoefficients(in []float64, y *[19]float64) {
 	var sum, diff [9]float64
 	for i := range sum {
 		a, b := in[i]*scale18[i], in[17-i]*scale18[17-i]
 		sum[i], diff[i] = a+b, a-b
 	}
-	var y [19]float64
-	dct16(&sum, &diff, &y)
+	dct16(&sum, &diff, y)
 	y[16] = dot9(&sum, &cosine18[16])
 	y[17] = dot9(&diff, &cosine18[17])
+}
+func inverse18(in []float64, block int, wave *[36]float64) {
+	var y [19]float64
+	longCoefficients(in, &y)
 	for i := 0; i < 9; i++ {
 		a, b := y[i]+y[i+1], y[9+i]+y[10+i]
 		w := &window[block]

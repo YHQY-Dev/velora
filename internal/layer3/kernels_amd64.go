@@ -103,6 +103,20 @@ func dct16(a, b *[9]float64, y *[19]float64) {
 	}
 }
 
+// Arrange each group as 0,2,1,3. Unpacking the even and odd
+// accumulators then produces consecutive outputs within each AVX lane.
+var columns [2][16][16]float64
+
+func prepareMatrix() {
+	for i := range even {
+		for j := range even[i] {
+			k := j&^3 | (j&1)<<1 | (j&2)>>1
+			columns[0][i][j] = even[i][k]
+			columns[1][i][j] = odd[i][k]
+		}
+	}
+}
+
 //go:noescape
 func synthesizeAVX2(in *[18][32]float64, h *[16][64]float64, head int, y *[576]float64, active int)
 

@@ -1,8 +1,11 @@
-//go:build !purego
+//go:build (amd64 || arm64) && !purego
 
 package layer3
 
-import "golang.org/x/sys/cpu"
+import (
+	"golang.org/x/sys/cpu"
+	"runtime"
+)
 
 // Each book has one plan per supported linbits width. Keep the portable
 // decoder's lookup tables independent of the native instruction set.
@@ -14,7 +17,7 @@ const prefixCount = 1 << prefixBits
 var pairValues [1024][2]float64
 
 func preparePairs() {
-	if !cpu.X86.HasBMI1 || !cpu.X86.HasBMI2 {
+	if runtime.GOARCH == "amd64" && (!cpu.X86.HasBMI1 || !cpu.X86.HasBMI2) {
 		return
 	}
 	for i := range pairValues {
