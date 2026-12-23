@@ -2,6 +2,7 @@ package opus
 
 import (
 	"encoding/binary"
+	"github.com/YHQY-Dev/velora/internal/mdct"
 	"github.com/YHQY-Dev/velora/internal/pcm"
 	"github.com/YHQY-Dev/velora/packets"
 	"math"
@@ -64,12 +65,26 @@ func (d *Decoder) Checkpoint() func() {
 			d.transform = transform{plans: d.transform.plans}
 		}
 	}
-	speech, transform := d.speech, d.transform
+	// Leaving CELT resets SILK before it can be used again.
+	var voice *speech
+	if d.mode != 3 {
+		v := d.speech
+		voice = &v
+	}
+	state := d.transform
+	state.plans = [4]*mdct.Plan{}
 	position, first, mode := d.position, d.first, d.mode
 	return func() {
 		reset()
 		d.pending = nil
-		d.speech, d.transform = speech, transform
+		if voice != nil {
+			d.speech = *voice
+		} else {
+			d.speech = speech{}
+		}
+		plans := d.transform.plans
+		d.transform = state
+		d.transform.plans = plans
 		d.position, d.first, d.mode = position, first, mode
 	}
 }

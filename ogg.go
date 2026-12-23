@@ -126,9 +126,16 @@ func (d *seekOgg) startLink() {
 	d.index = seekIndex{}
 	d.indexedLink = d.link
 	restore := d.link.Reader.(interface{ Checkpoint() func() }).Checkpoint()
+	d.limitHistory()
 	d.index.add(0, d.s, restore)
 }
 
+func (d *seekOgg) limitHistory() {
+	// CELT pitch history alone occupies 16 KiB per checkpoint.
+	if _, ok := d.link.Reader.(*opus.Decoder); ok {
+		d.index.limit = 18
+	}
+}
 func (d *seekOgg) Read(p []byte) (int, error) {
 	before := d.link
 	n, err := d.oggStream.Read(p)
@@ -144,6 +151,7 @@ func (d *seekOgg) Read(p []byte) (int, error) {
 				d.index.due(d.position, d.Format())
 			}
 			d.indexedLink = d.link
+			d.limitHistory()
 			d.index.add(d.position, d.s, restore)
 		}
 	}

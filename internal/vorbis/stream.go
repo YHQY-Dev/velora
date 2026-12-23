@@ -26,6 +26,7 @@ type Decoder struct {
 	prev                      int
 	samples                   int64
 	pcm, ready                []byte
+	last                      []byte
 }
 
 // Validate comment lengths without retaining untrusted metadata.
@@ -132,6 +133,12 @@ func (d *Decoder) Checkpoint() func() {
 		return nil
 	}
 	n, samples := d.prev, d.samples
+	// Rebuild the trailing overlap with no left neighbor. Only the current
+	// packet affects the right window. Fall back for unusually large packets.
+	if len(d.last) > 0 && len(d.last) < 8*n*d.Channels {
+		data := append([]byte(nil), d.last...)
+		return func() { reset(); d.prev = 0; d.samples = samples; _ = d.decode(ogg.Packet{Data: data}); d.ready = nil }
+	}
 	history := make([]float64, n*d.Channels)
 	for i, ch := range d.previous {
 		copy(history[i*n:], ch[:n])
@@ -140,6 +147,7 @@ func (d *Decoder) Checkpoint() func() {
 		reset()
 		d.ready = nil
 		d.prev, d.samples = n, samples
+		d.last = nil
 		for i, ch := range d.previous {
 			copy(ch, history[i*n:(i+1)*n])
 		}
@@ -278,6 +286,7 @@ func (d *Decoder) decode(p ogg.Packet) error {
 		pcm.Stereo(d.pcm, d.curve[0][:frames], d.curve[1][:frames], 32768, false)
 	}
 	d.prev = n
+	d.last = p.Data // borrowed until the next packet read
 	d.samples += int64(frames)
 	d.ready = d.pcm[:frames*d.Channels*2]
 	return nil

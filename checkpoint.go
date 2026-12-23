@@ -15,6 +15,7 @@ type checkpoint struct {
 type seekIndex struct {
 	points []checkpoint
 	stride int64
+	limit  int // even; zero uses the default
 }
 
 func (s *seekIndex) due(position int64, format PCMFormat) bool {
@@ -39,19 +40,24 @@ func (s *seekIndex) add(position int64, source io.Seeker, restore func()) {
 			return
 		}
 	}
-	if len(s.points) == 64 {
+	limit := s.limit
+	if limit == 0 {
+		limit = 64
+	}
+	if len(s.points) == limit {
+		half := limit / 2
 		// An Ogg header cursor at zero lets us reuse the setup on replay.
 		offsetIndex := 1
 		if s.points[0].position == 0 {
 			offsetIndex = 0
 		}
-		for i := 0; i < 32; i++ {
+		for i := 0; i < half; i++ {
 			s.points[i] = s.points[2*i+offsetIndex]
 		}
-		for i := 32; i < 64; i++ {
+		for i := half; i < limit; i++ {
 			s.points[i] = checkpoint{}
 		}
-		s.points = s.points[:32]
+		s.points = s.points[:half]
 		s.stride *= 2
 	}
 	s.points = append(s.points, checkpoint{position, offset, restore})

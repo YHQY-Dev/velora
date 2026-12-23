@@ -14,6 +14,8 @@ var ErrUnsupported = errors.New("velora: unsupported AAC configuration")
 type Decoder struct {
 	rate, count int
 	seed        uint32
+	priorSeed   uint32
+	last        []byte
 	ch          [2]channel
 	filter      [2]*Filter
 }
@@ -35,15 +37,21 @@ func New(rate, channels int) (*Decoder, error) {
 // new transform plans or retaining a decoder per rewind.
 func (d *Decoder) Reset() {
 	d.seed = 0x1f2e3d4c
+	d.last = nil
 	for _, f := range d.filter[:d.count] {
 		f.prev = 0
 		f.overlap = [1024]float64{}
 	}
 }
 
-// Checkpoint captures overlap, previous window shape and PNS sequence.
-// Transform plans and per-unit scratch are reusable across restores.
+// The trailing half of a window depends on this unit and its PNS seed,
+// not the preceding overlap. Replay one validated unit and discard its PCM.
 func (d *Decoder) Checkpoint() func() {
+	if len(d.last) > 0 && len(d.last) < 8192*d.count {
+		data := append([]byte(nil), d.last...)
+		prior := d.priorSeed
+		return func() { d.Reset(); d.seed = prior; var scratch [4096]byte; _ = d.Decode(data, scratch[:]) }
+	}
 	seed := d.seed
 	var prev [2]int
 	var overlap [2][1024]float64
@@ -52,6 +60,7 @@ func (d *Decoder) Checkpoint() func() {
 	}
 	return func() {
 		d.seed = seed
+		d.last = nil
 		for i, f := range d.filter[:d.count] {
 			f.prev, f.overlap = prev[i], overlap[i]
 		}
@@ -59,6 +68,8 @@ func (d *Decoder) Checkpoint() func() {
 }
 
 func (d *Decoder) Decode(data, dst []byte) error {
+	// Borrow the packet only until the next source read.
+	d.priorSeed, d.last = d.seed, data
 	b := bits{data: data}
 	at := 0
 	for !b.bad {

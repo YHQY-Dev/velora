@@ -15,6 +15,7 @@ type seekIndex struct {
 	source io.ReadSeeker
 	offset int64
 	points []point
+	stride int64
 }
 
 func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
@@ -22,13 +23,28 @@ func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
 	if base < 0 {
 		return
 	}
-	r.index = &seekIndex{source: src, offset: base, points: []point{{offset: base}}}
+	r.index = &seekIndex{source: src, offset: base, stride: 48 * 576 * int64(r.granules), points: []point{{offset: base}}}
 }
 func (r *Reader) record() {
 	s := r.index
-	if r.position%int64(32*576*r.granules) == 0 && r.position > s.points[len(s.points)-1].position {
+	if r.position-s.points[len(s.points)-1].position >= s.stride {
+		// Preserve frame zero and bound long streams to 128 reservoirs.
+		if len(s.points) == 128 {
+			for i := 1; i < 64; i++ {
+				s.points[i] = s.points[2*i]
+			}
+			s.points = s.points[:64]
+			s.stride *= 2
+		}
 		p := point{offset: s.offset, position: r.position, saved: r.saved}
 		copy(p.reservoir[:], r.storage[:r.saved])
+		// Grow in small slabs rather than doubling half-kilobyte entries.
+		if len(s.points) == cap(s.points) {
+			capacity := (len(s.points)/8 + 1) * 8
+			next := make([]point, len(s.points), capacity)
+			copy(next, s.points)
+			s.points = next
+		}
 		s.points = append(s.points, p)
 	}
 	s.offset += int64(r.size)
