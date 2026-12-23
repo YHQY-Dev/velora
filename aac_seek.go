@@ -31,10 +31,10 @@ func (d *seekAAC) Read(p []byte) (int, error) {
 	return n, e
 }
 func (d *seekAAC) SeekFrame(n int64) error {
-	if n < 0 || n > 1<<60 || d.source.Frames != 0 && n > d.source.Frames {
+	if n < 0 || n >= 1<<60 || d.source.Frames != 0 && n > d.source.Frames {
 		return ErrFrameRange
 	}
-	target := n * int64(2*d.source.Channels)
+	target := n * int64(d.Format().BitsPerSample/8*d.source.Channels)
 	if point := d.index.before(target); point != nil && (target < d.position || d.err != nil || point.position > d.position) {
 		if err := point.resume(d.s); err != nil {
 			return err

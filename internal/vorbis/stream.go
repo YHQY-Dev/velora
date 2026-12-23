@@ -26,6 +26,7 @@ type Decoder struct {
 	prev                      int
 	samples                   int64
 	pcm, ready                []byte
+	floating                  bool
 	last                      []byte
 }
 
@@ -105,6 +106,7 @@ func Open(src *ogg.Reader, id []byte) (*Decoder, error) {
 	d.work = make([]float64, n*2)
 	return d, nil
 }
+func (d *Decoder) EnableFloat() { d.floating = true; d.pcm = make([]byte, 2*len(d.pcm)) }
 func (d *Decoder) Read(dst []byte) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
@@ -272,6 +274,10 @@ func (d *Decoder) decode(p ogg.Packet) error {
 			if j := i + (n-d.prev)/2; j >= 0 {
 				v += w[j]
 			}
+			if d.floating {
+				binary.LittleEndian.PutUint32(d.pcm[4*(i*d.Channels+c):], math.Float32bits(float32(v)))
+				continue
+			}
 			v = math.Round(v * 32768)
 			if v < -32768 {
 				v = -32768
@@ -283,11 +289,19 @@ func (d *Decoder) decode(p ogg.Packet) error {
 		copy(d.previous[c], w[n:])
 	}
 	if d.Channels == 2 && n == d.prev {
-		pcm.Stereo(d.pcm, d.curve[0][:frames], d.curve[1][:frames], 32768, false)
+		if d.floating {
+			pcm.FloatStereo(d.pcm, d.curve[0][:frames], d.curve[1][:frames], 1)
+		} else {
+			pcm.Stereo(d.pcm, d.curve[0][:frames], d.curve[1][:frames], 32768, false)
+		}
 	}
 	d.prev = n
 	d.last = p.Data // borrowed until the next packet read
 	d.samples += int64(frames)
-	d.ready = d.pcm[:frames*d.Channels*2]
+	width := 2
+	if d.floating {
+		width = 4
+	}
+	d.ready = d.pcm[:frames*d.Channels*width]
 	return nil
 }

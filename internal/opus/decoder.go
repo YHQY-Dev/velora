@@ -20,12 +20,14 @@ type Decoder struct {
 	mode      int
 	frames    [48][]byte
 	pcm       [5760 * 4]byte
+	floats    []byte
 	pending   []byte
 }
 
 func New(src *packets.Opus) *Decoder {
 	return &Decoder{src: src, first: true, gain: math.Exp2(float64(src.GainQ8) * math.Log2(10) / 5120)}
 }
+func (d *Decoder) EnableFloat() { d.floats = make([]byte, 5760*4*d.src.Channels) }
 func (d *Decoder) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -97,6 +99,11 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 	n := p.Samples / len(frames)
 	ch := d.src.Channels
 	step := 2 * ch
+	dst := d.pcm[:]
+	if d.floats != nil {
+		dst = d.floats
+		step *= 2
+	}
 	toc := int(p.Data[0])
 	coded := 1 + ((toc >> 2) & 1)
 	end := d.position + int64(p.Samples)
@@ -125,7 +132,11 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 			return err
 		}
 		if coded == 2 && ch == 2 {
-			pcm.Stereo(d.pcm[j*n*step:], out[0][:n], out[1][:n], d.gain, false)
+			if d.floats != nil {
+				pcm.FloatStereo(dst[j*n*step:], out[0][:n], out[1][:n], d.gain/32768)
+			} else {
+				pcm.Stereo(dst[j*n*step:], out[0][:n], out[1][:n], d.gain, false)
+			}
 			continue
 		}
 		for i := 0; i < n; i++ {
@@ -138,12 +149,16 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 						v = out[c][i]
 					}
 				}
-				binary.LittleEndian.PutUint16(d.pcm[(j*n+i)*step+2*c:], uint16(int16(math.Round(clip(v*d.gain)))))
+				if d.floats != nil {
+					binary.LittleEndian.PutUint32(dst[(j*n+i)*step+4*c:], math.Float32bits(float32(v*d.gain/32768)))
+					continue
+				}
+				binary.LittleEndian.PutUint16(dst[(j*n+i)*step+2*c:], uint16(int16(math.Round(clip(v*d.gain)))))
 			}
 		}
 	}
 	d.position = end
-	d.pending = d.pcm[min(skip, limit)*step : limit*step]
+	d.pending = dst[min(skip, limit)*step : limit*step]
 	return nil
 }
 

@@ -48,12 +48,19 @@ type aacStream struct {
 	source     *packets.AAC
 	codec      *aac.Decoder
 	buf        [4096]byte
+	floats     []byte
 	pending    []byte
 	skip, left int64
 	err        error
 }
 
-func (d *aacStream) Format() PCMFormat { return PCMFormat{d.source.SampleRate, d.source.Channels, 16} }
+func (d *aacStream) Format() PCMFormat {
+	depth := 16
+	if d.floats != nil {
+		depth = 32
+	}
+	return PCMFormat{d.source.SampleRate, d.source.Channels, depth}
+}
 func (d *aacStream) init(p *packets.AAC) error {
 	c := d.codec
 	if c == nil {
@@ -71,7 +78,7 @@ func (d *aacStream) init(p *packets.AAC) error {
 		p = d.source
 		c.Reset()
 	}
-	*d = aacStream{container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames}
+	*d = aacStream{floats: d.floats, container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames}
 	if d.left == 0 {
 		d.left = -1
 	}
@@ -101,9 +108,13 @@ func (d *aacStream) Read(p []byte) (int, error) {
 		if d.left == 0 {
 			return 0, io.EOF
 		}
+		dst := d.buf[:]
+		if d.floats != nil {
+			dst = d.floats
+		}
 		unit, e := d.source.Next()
 		if e == nil {
-			e = d.codec.Decode(unit, d.buf[:])
+			e = d.codec.Render(unit, dst, d.floats != nil)
 		}
 		if e != nil {
 			d.err = e
@@ -120,8 +131,8 @@ func (d *aacStream) Read(p []byte) (int, error) {
 			}
 			d.left -= n
 		}
-		width := int64(d.source.Channels * 2)
-		d.pending = d.buf[d.skip*width : (d.skip+n)*width]
+		width := int64(d.source.Channels * d.Format().BitsPerSample / 8)
+		d.pending = dst[d.skip*width : (d.skip+n)*width]
 		d.skip = 0
 	}
 	n := copy(p, d.pending)

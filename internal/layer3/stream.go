@@ -34,6 +34,8 @@ func Open(src io.Reader) (*Reader, error) {
 	return new(Reader).start(src)
 }
 
+// EnableFloat selects native samples before the first audio frame.
+func (r *Reader) EnableFloat() { r.floats = new([2304]float32) }
 func OpenFloat(src io.Reader) (*Reader, error) {
 	state := new(struct {
 		Reader

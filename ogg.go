@@ -25,6 +25,7 @@ func OpenOgg(src io.Reader) (Decoder, error) {
 }
 
 type oggStream struct {
+	floating bool
 	src      io.Reader
 	link     *oggLink
 	first    [1]byte
@@ -82,7 +83,17 @@ func openOgg(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	}
 	return d, nil
 }
-func (d *oggStream) Format() PCMFormat { return PCMFormat{d.link.Rate, d.link.Channels, 16} }
+func (d *oggStream) enableFloat() {
+	d.floating = true
+	d.link.Reader.(interface{ EnableFloat() }).EnableFloat()
+}
+func (d *oggStream) Format() PCMFormat {
+	depth := 16
+	if d.floating {
+		depth = 32
+	}
+	return PCMFormat{d.link.Rate, d.link.Channels, depth}
+}
 func (d *oggStream) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -108,6 +119,9 @@ func (d *oggStream) Read(p []byte) (int, error) {
 			break
 		}
 		d.link = next
+		if d.floating {
+			d.enableFloat()
+		}
 	}
 	return 0, d.err
 }
@@ -164,7 +178,7 @@ func (d *seekOgg) Read(p []byte) (int, error) {
 }
 
 func (d *seekOgg) SeekFrame(frame int64) error {
-	width := int64(2 * d.link.Channels)
+	width := int64(d.Format().BitsPerSample / 8 * d.link.Channels)
 	if frame < 0 || frame > math.MaxInt64/width {
 		return ErrFrameRange
 	}
@@ -183,7 +197,11 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 			d.err = e
 			return e
 		}
+		floating := d.floating
 		*d.oggStream = oggStream{src: d.s, link: link}
+		if floating {
+			d.enableFloat()
+		}
 		d.startLink()
 	}
 	if target == d.position {

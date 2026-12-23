@@ -67,7 +67,8 @@ func (d *Decoder) Checkpoint() func() {
 	}
 }
 
-func (d *Decoder) Decode(data, dst []byte) error {
+func (d *Decoder) Decode(data, dst []byte) error { return d.Render(data, dst, false) }
+func (d *Decoder) Render(data, dst []byte, floating bool) error {
 	// Borrow the packet only until the next source read.
 	d.priorSeed, d.last = d.seed, data
 	b := bits{data: data}
@@ -76,7 +77,7 @@ func (d *Decoder) Decode(data, dst []byte) error {
 		kind := b.read(3)
 		switch kind {
 		case 7:
-			if at != d.count || len(dst) < 2048*at {
+			if at != d.count || len(dst) < 2048*at || floating && len(dst) < 4096*at {
 				return ErrInvalid
 			}
 			if at == 2 {
@@ -85,7 +86,11 @@ func (d *Decoder) Decode(data, dst []byte) error {
 					c.predict()
 					d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
 				}
-				pcm.Stereo(dst, d.ch[0].spec[:], d.ch[1].spec[:], 1, true)
+				if floating {
+					pcm.FloatStereo(dst, d.ch[0].spec[:], d.ch[1].spec[:], 1./32768)
+				} else {
+					pcm.Stereo(dst, d.ch[0].spec[:], d.ch[1].spec[:], 1, true)
+				}
 				return nil
 			}
 			var mono [1024]float64
@@ -94,6 +99,10 @@ func (d *Decoder) Decode(data, dst []byte) error {
 				c.predict()
 				d.filter[j].Render(&c.spec, c.seq, c.shape, &mono)
 				for i, x := range mono {
+					if floating {
+						binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(float32(x/32768)))
+						continue
+					}
 					x = math.RoundToEven(x)
 					if x > 32767 {
 						x = 32767
