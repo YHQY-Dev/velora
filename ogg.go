@@ -27,6 +27,7 @@ func OpenOgg(src io.Reader) (Decoder, error) {
 type oggStream struct {
 	src      io.Reader
 	link     *oggLink
+	first    [1]byte
 	position int64
 	err      error
 }
@@ -75,7 +76,9 @@ func openOgg(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	}
 	d := &oggStream{src: src, link: link}
 	if s != nil && pos >= 0 {
-		return &seekOgg{oggStream: d, s: s, origin: pos}, nil
+		reader := &seekOgg{oggStream: d, s: s, origin: pos}
+		reader.startLink()
+		return reader, nil
 	}
 	return d, nil
 }
@@ -92,11 +95,10 @@ func (d *oggStream) Read(p []byte) (int, error) {
 			return n, err
 		}
 		// Distinguish clean EOF between links from a truncated page header.
-		var first [1]byte
-		if _, d.err = io.ReadFull(d.src, first[:]); d.err != nil {
+		if _, d.err = io.ReadFull(d.src, d.first[:]); d.err != nil {
 			break
 		}
-		next, e := readLink(&signatureReader{first[:], d.src})
+		next, e := readLink(&signatureReader{d.first[:], d.src})
 		if e != nil {
 			d.err = e
 			break
@@ -116,6 +118,15 @@ type seekOgg struct {
 	origin      int64
 	index       seekIndex
 	indexedLink *oggLink
+}
+
+// If headers end at a page boundary, rewind the packet cursor rather
+// than opening a second decoder and retaining the old one via the index.
+func (d *seekOgg) startLink() {
+	d.index = seekIndex{}
+	d.indexedLink = d.link
+	restore := d.link.Reader.(interface{ Checkpoint() func() }).Checkpoint()
+	d.index.add(0, d.s, restore)
 }
 
 func (d *seekOgg) Read(p []byte) (int, error) {
@@ -160,6 +171,7 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 			return e
 		}
 		*d.oggStream = oggStream{src: d.s, link: link}
+		d.startLink()
 	}
 	if target == d.position {
 		return nil

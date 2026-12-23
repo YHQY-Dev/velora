@@ -52,6 +52,18 @@ func (d *Decoder) Checkpoint() func() {
 	if reset == nil {
 		return nil
 	}
+	if d.first && d.position == 0 {
+		// No history to copy at the boundary immediately after OpusTags.
+		return func() {
+			reset()
+			d.pending = nil
+			d.first = true
+			d.position = 0
+			d.mode = 0
+			d.speech = speech{}
+			d.transform = transform{plans: d.transform.plans}
+		}
+	}
 	speech, transform := d.speech, d.transform
 	position, first, mode := d.position, d.first, d.mode
 	return func() {

@@ -40,8 +40,13 @@ func (s *seekIndex) add(position int64, source io.Seeker, restore func()) {
 		}
 	}
 	if len(s.points) == 64 {
+		// An Ogg header cursor at zero lets us reuse the setup on replay.
+		offsetIndex := 1
+		if s.points[0].position == 0 {
+			offsetIndex = 0
+		}
 		for i := 0; i < 32; i++ {
-			s.points[i] = s.points[2*i+1]
+			s.points[i] = s.points[2*i+offsetIndex]
 		}
 		for i := 32; i < 64; i++ {
 			s.points[i] = checkpoint{}
