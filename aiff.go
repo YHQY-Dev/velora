@@ -1,0 +1,211 @@
+package velora
+
+import (
+	"encoding/binary"
+	"github.com/YHQY-Dev/velora/internal/fault"
+	"io"
+)
+
+const ContainerAIFF Container = "aiff"
+const ContainerAIFC Container = "aifc"
+
+var ErrInvalidAIFF = fault.Invalid("velora: invalid AIFF structure")
+var ErrUnsupportedAIFF = fault.Feature("velora: unsupported AIFF encoding or layout")
+
+type aiffReader struct {
+	format  PCMFormat
+	info    StreamInfo
+	src     io.Reader
+	left    int64
+	little  bool
+	buf     [8192]byte
+	pending []byte
+	err     error
+}
+
+func (d *aiffReader) Format() PCMFormat { return d.format }
+func (d *aiffReader) Info() StreamInfo  { return d.info }
+
+// OpenAIFF reads integer AIFF or AIFF-C (NONE and sowt), COMM before SSND.
+func OpenAIFF(src io.Reader) (Decoder, error) { return openAIFF(src, src) }
+
+// AIFF rates have an explicit integer bit and 63 fraction bits. Accept
+// only positive integers representable on every supported architecture.
+func extendedRate(p []byte) int {
+	e := int(binary.BigEndian.Uint16(p)) - 16383
+	m := binary.BigEndian.Uint64(p[2:])
+	if e < 0 || e > 30 || m>>63 == 0 || m<<(e+1) != 0 {
+		return 0
+	}
+	return int(m >> (63 - e))
+}
+func openAIFF(src, original io.Reader) (Decoder, error) {
+	var h [24]byte
+	be := binary.BigEndian
+	if e := readHeader(src, h[:12]); e != nil {
+		return nil, e
+	}
+	kind := ContainerAIFF
+	switch string(h[8:12]) {
+	case "AIFC":
+		kind = ContainerAIFC
+	case "AIFF":
+	default:
+		return nil, ErrUnknownFormat
+	}
+	remaining := int64(be.Uint32(h[4:])) - 4
+	if string(h[:4]) != "FORM" || remaining < 0 {
+		return nil, ErrInvalidAIFF
+	}
+	d := &aiffReader{src: src}
+	for remaining >= 8 {
+		if e := readHeader(src, h[:8]); e != nil {
+			return nil, e
+		}
+		n := int64(be.Uint32(h[4:]))
+		skip := n + n%2
+		remaining -= 8 + skip
+		if remaining < 0 {
+			return nil, ErrInvalidAIFF
+		}
+		switch string(h[:4]) {
+		case "COMM":
+			need := 18
+			if kind == ContainerAIFC {
+				need = 22
+			}
+			if d.format.Channels != 0 || n < int64(need) {
+				return nil, ErrInvalidAIFF
+			}
+			if e := readHeader(src, h[:need]); e != nil {
+				return nil, e
+			}
+			skip -= int64(need)
+			channels := int(be.Uint16(h[:]))
+			frames := int64(be.Uint32(h[2:]))
+			depth := int(be.Uint16(h[6:]))
+			rate := extendedRate(h[8:])
+			if channels == 0 || depth == 0 {
+				return nil, ErrInvalidAIFF
+			}
+			if depth > 32 || rate == 0 {
+				return nil, ErrUnsupportedAIFF
+			}
+			if kind == ContainerAIFC {
+				switch string(h[18:22]) {
+				case "sowt":
+					d.little = true
+				case "NONE":
+				default:
+					return nil, ErrUnsupportedAIFF
+				}
+			}
+			d.format = PCMFormat{rate, channels, 8 * ((depth + 7) / 8)}
+			d.info = info(CodecPCM, kind, d.format, frames)
+			d.info.BitsPerSample = depth
+		case "SSND":
+			if d.format.Channels == 0 {
+				return nil, ErrUnsupportedAIFF
+			}
+			if n < 8 {
+				return nil, ErrInvalidAIFF
+			}
+			if e := readHeader(src, h[:8]); e != nil {
+				return nil, e
+			}
+			offset := int64(be.Uint32(h[:]))
+			width := int64(d.format.Channels * d.format.BitsPerSample / 8)
+			size := width * d.info.TotalFrames
+			if size > n-8-offset {
+				return nil, ErrInvalidAIFF
+			}
+			if e := skipAIFF(src, offset); e != nil {
+				return nil, e
+			}
+			d.left = size
+			s, base := seekOrigin(original)
+			if s == nil {
+				return d, nil
+			}
+			return &positioned{Decoder: d, seek: func(frame int64) error {
+				if frame < 0 || frame > d.info.TotalFrames || base+frame*width < base {
+					return ErrFrameRange
+				}
+				if _, e := s.Seek(base+width*frame, io.SeekStart); e != nil {
+					return e
+				}
+				d.src, d.left, d.pending, d.err = s, size-frame*width, nil, nil
+				return nil
+			}}, nil
+		}
+		if e := skipAIFF(src, skip); e != nil {
+			return nil, e
+		}
+	}
+	if remaining == 0 && d.format.Channels != 0 && d.info.TotalFrames == 0 {
+		return d, nil
+	}
+	return nil, ErrInvalidAIFF
+}
+func skipAIFF(src io.Reader, n int64) error {
+	if n == 0 {
+		return nil
+	}
+	_, e := io.CopyN(io.Discard, src, n)
+	if e == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return e
+}
+func (d *aiffReader) Read(dst []byte) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	if len(d.pending) == 0 {
+		if d.err != nil {
+			return 0, d.err
+		}
+		if d.left == 0 {
+			return 0, io.EOF
+		}
+		w := d.format.BitsPerSample / 8
+		n := len(d.buf) / w * w
+		if int64(n) > d.left {
+			n = int(d.left)
+		}
+		count, e := d.src.Read(d.buf[:n])
+		if count == 0 && e == nil {
+			return 0, nil
+		}
+		if count%w != 0 && e == nil {
+			m, err := io.ReadFull(d.src, d.buf[count:count+w-count%w])
+			count += m
+			e = err
+		}
+		if e == io.EOF && int64(count) != d.left {
+			e = io.ErrUnexpectedEOF
+		}
+		d.err = e
+		count -= count % w
+		if count == 0 {
+			return 0, e
+		}
+		d.left -= int64(count)
+		b := d.buf[:count]
+		if w == 1 {
+			for i := range b {
+				b[i] ^= 128
+			}
+		} else if !d.little {
+			for i := 0; i < count; i += w {
+				for a, z := i, i+w-1; a < z; a, z = a+1, z-1 {
+					b[a], b[z] = b[z], b[a]
+				}
+			}
+		}
+		d.pending = b
+	}
+	n := copy(dst, d.pending)
+	d.pending = d.pending[n:]
+	return n, nil
+}

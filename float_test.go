@@ -42,7 +42,7 @@ func TestFloatFiles(t *testing.T) {
 	for _, tc := range []struct {
 		codec, ext string
 		c          v.Codec
-	}{{"pcm_s24le", "wav", v.CodecPCM}, {"flac", "flac", v.CodecFLAC}, {"libmp3lame", "mp3", v.CodecMP3}, {"libvorbis", "ogg", v.CodecVorbis}, {"libopus", "opus", v.CodecOpus}, {"aac", "aac", v.CodecAAC}, {"aac", "m4a", v.CodecAAC}} {
+	}{{"pcm_s24be", "aiff", v.CodecPCM}, {"pcm_s24le", "wav", v.CodecPCM}, {"flac", "flac", v.CodecFLAC}, {"libmp3lame", "mp3", v.CodecMP3}, {"libvorbis", "ogg", v.CodecVorbis}, {"libopus", "opus", v.CodecOpus}, {"aac", "aac", v.CodecAAC}, {"aac", "m4a", v.CodecAAC}} {
 		t.Run(tc.ext, func(t *testing.T) {
 			path := t.TempDir() + "/x." + tc.ext
 			if b, e := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.27*sin(1024*t*t+99*t)|0.4*cos(600*t):s=48000:d=2.6", "-c:a", tc.codec, path).CombinedOutput(); e != nil {

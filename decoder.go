@@ -95,6 +95,8 @@ func detect(src io.Reader, o options) (Decoder, error) {
 	case "OggS":
 		s, pos := seekOrigin(original)
 		return openOgg(input, s, pos-4)
+	case "FORM":
+		return openAIFF(input, original)
 	case "RIFF":
 		return openWAVE(input, original)
 	case "fLaC":

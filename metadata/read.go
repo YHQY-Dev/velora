@@ -91,6 +91,8 @@ func (r *reader) scan() error {
 		return r.flac()
 	case "OggS":
 		return r.ogg()
+	case "FORM":
+		return r.aiff()
 	case "RIFF":
 		return r.wave()
 	}
