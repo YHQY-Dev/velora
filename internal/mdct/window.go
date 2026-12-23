@@ -1,5 +1,7 @@
 package mdct
 
+import "runtime"
+
 // Overlap adds the rising half to the saved tail and saves the falling
 // half for the next block. Both windows are stored in rising order.
 func Overlap(w, previous, left, right, out []float64, scale float64) {
@@ -8,7 +10,7 @@ func Overlap(w, previous, left, right, out []float64, scale float64) {
 	previous = previous[:n]
 	left = left[:n]
 	right = right[:n]
-	if vectorFinish && accelerated && n > 0 && n%4 == 0 {
+	if (vectorFinish || runtime.GOARCH == "arm64") && accelerated && n > 0 && n%4 == 0 {
 		window(&w[0], &previous[0], &left[0], &right[0], &out[0], n, scale)
 		return
 	}

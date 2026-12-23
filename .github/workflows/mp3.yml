@@ -43,6 +43,8 @@ jobs:
           mkdir -p ../results
           go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 . | tee ../results/matrix.txt
           go test -tags purego -run '^(TestCELLAR|TestCodecMatrix)$' -count=1 .
+          go test -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap.txt
+          go test -tags purego -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap-scalar.txt
           LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^WavPack$' -count=1 .
       - name: Native and scalar checks
         working-directory: candidate
