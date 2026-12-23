@@ -5,7 +5,7 @@
 Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。ALAC、WavPack 和 Monkey’s Audio 仍为实验性支持。详见[验证结果与已知限制](docs/release.md)。
 
 ```sh
-go get github.com/YHQY-Dev/velora@v1.0.0
+go get github.com/YHQY-Dev/velora@v1.1.0
 ```
 
 `velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/WAVE、原生 FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus。M4A（AAC-LC 或 ALAC）需要随机访问，其余格式可从管道读取。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
@@ -24,7 +24,7 @@ return err
 输出保留采样率和声道数，按声道交错排列。整数无损格式保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
 
 - **ALAC（实验性）**：`OpenM4A` 支持单轨、单声道或立体声。常规包时长固定，最后一包可以更短；使用 MP4 采样表定位。
-- **WavPack（实验性）**：`OpenWavPack` 支持单声道或立体声整数无损块。不支持混合模式、浮点、DSD 和校正文件。定位需要从头回放。
+- **WavPack（实验性）**：`OpenWavPack` 支持单声道或立体声整数无损块。不支持混合模式、浮点、DSD 和校正文件。定位从稀疏索引开始扫描块头，只解码目标块。
 - **Monkey’s Audio（实验性）**：`OpenAPE` 支持带定位表的 3.99 版 16/24 位单声道或立体声文件，主要验证了 16 位立体声 Normal 模式。
 - **AIFF / AIFF-C**：`OpenAIFF` 支持最高 32 位整数 PCM，包括 `NONE` 和 `sowt`。要求整数采样率且 COMM 位于 SSND 前。输出按字节对齐，`Info()` 提供源文件的有效位深。
 - **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。不支持浮点 WAVE。

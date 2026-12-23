@@ -1,5 +1,18 @@
 # Audio decoder measurements
 
+## v1.1.0 codec matrix
+
+```sh
+export VELORA_VECTORS="$PWD/.git/vectors" FFMPEG=ffmpeg
+bash benchmarks/vectors.sh "$VELORA_VECTORS"
+go test -count=1 -v -run '^(TestCELLAR|TestCodecMatrix)$' .
+go test -run '^$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=3 .
+```
+
+The script verifies pinned SHA-256 hashes before installing external inputs. [IETF CELLAR](https://github.com/ietf-wg-cellar/flac-test-files) subset files 03, 45, 61, 63 and 64 exercise tiny blocks, unknown duration, predictor overflow and zero-width escapes through STREAMINFO PCM digest validation. The matrix compares FFmpeg file output to Velora (exact S16LE for lossless, ≥60 dB SNR for these lossy signals) and checks three seeks against uninterrupted decoding. WAVE, AIFF, AIFF-C, FLAC, MP3, Vorbis, Opus, ADTS, AAC/M4A, ALAC and WavPack use 2.56 s of generated 48 kHz stereo; APE uses the longer external recording described in the release notes. Compare throughput, not raw decode time, across different durations.
+
+Decode includes open and drain, First includes open and the first read. ColdSeek opens then seeks to 90%; WarmSeek repeats that position after a full pass. Both read PCM. Inputs are in memory; file I/O, encoding and reference decoding are outside timing. On Windows/amd64 i5-14600K, Go 1.27.0, FFmpeg 9.0.2, individual 150 ms runs before/after the changes measured WavPack cold 7.59 → 0.137 ms and warm 7.58 → 0.063 ms. ADTS decode allocations fell from 128,757 to 103,360 B/op (24 allocations both); this is not a throughput speedup claim. CI records native and scalar overlap timings separately.
+
 ## P17–P19: resource use, latency and output comparisons
 
 Windows/amd64, i5-14600K, Go 1.27.0. Three alternating pairs against `d7cc53e` (`b3` = baseline, `end` = candidate), median `BenchmarkAudio/<format>/Velora/Full -cpu=1 -benchtime=300ms`. Each operation includes the input wrapper, signature detection, open and complete decode of the same 30 s synthetic stereo stream; output storage is reused. [Runs](../benchmarks/audio/results/p19/paired.txt) · [Detailed metrics](../benchmarks/audio/results/p19/default.md) · [purego](../benchmarks/audio/results/p19/purego.md) · [Reproduce](../benchmarks/audio/README.md#resource-reports).

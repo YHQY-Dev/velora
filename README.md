@@ -5,7 +5,7 @@
 Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. Version 1.0 stabilizes the public Go API. ALAC, WavPack and Monkey's Audio remain experimental. See [validation and known limits](docs/release.md).
 
 ```sh
-go get github.com/YHQY-Dev/velora@v1.0.0
+go get github.com/YHQY-Dev/velora@v1.1.0
 ```
 
 `velora.Open(src)` detects AIFF/AIFF-C, RIFF/WAVE, native FLAC, WavPack, Monkey's Audio, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A (AAC-LC or ALAC) requires random access. Other formats can be read from a pipe. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
@@ -24,7 +24,7 @@ return err
 PCM is interleaved at the original rate and channel count. Integer lossless codecs retain their bit depth. Eight-bit samples are unsigned; 16-, 24- and 32-bit samples are signed little-endian integers. The caller owns the input stream.
 
 - **ALAC (experimental)**: `OpenM4A` reads mono/stereo, single-track files with regular packet durations and an optional short last packet. Seeking uses the MP4 sample table.
-- **WavPack (experimental)**: `OpenWavPack` reads mono/stereo integer lossless blocks. No hybrid, float, DSD or correction files. Seeking replays from the beginning.
+- **WavPack (experimental)**: `OpenWavPack` reads mono/stereo integer lossless blocks. No hybrid, float, DSD or correction files. Seeking scans block headers from a sparse index and decodes the target block.
 - **Monkey's Audio (experimental)**: `OpenAPE` reads 3.99 mono/stereo 16/24-bit streams with an embedded seek table. The best-tested profile is 16-bit stereo, Normal.
 - **AIFF / AIFF-C**: `OpenAIFF` reads integer samples up to 32 bits, including `NONE` and `sowt`, with integral rates and COMM before SSND. Output is byte-aligned; `Info()` reports the valid source depth.
 - **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) integer PCM preserves container width and channel order. Float WAVE is not supported.

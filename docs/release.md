@@ -1,4 +1,11 @@
-# Velora v1.0.0
+# Velora v1.1.0
+
+- The stable API check now rejects incompatible changes relative to `v1.0.0`, not compatible additions. Experimental codec boundaries below still apply.
+- WavPack uses a bounded block index and scans headers on cold seeks. Only decoded blocks have their payload CRC checked. M4A packet short reads now report `io.ErrUnexpectedEOF` rather than clean EOF.
+- AAC shares quantization and synthesis scratch between serial channels. ARM64 uses NEON for MDCT overlap in AAC and Vorbis; `purego` retains scalar execution.
+- [Compatibility matrix and benchmarks](performance.md#v110-codec-matrix): twelve paths, five IETF CELLAR FLAC vectors and one external APE file. This is not full codec certification.
+
+## Historical validation: v1.0.0
 
 The first stable release keeps the public API and decoder implementations of `v1.0.0-rc.1`. It adds compatibility tests and an automated API comparison. See the [API contract](api.md), [format limits](containers.md) and [performance methodology](performance.md).
 
@@ -13,7 +20,7 @@ The first stable release keeps the public API and decoder implementations of `v1
 | Format | Implemented boundary | Remaining validation |
 |---|---|---|
 | ALAC | Single-track M4A, mono/stereo, 16/24/32-bit integers, fixed block length except the last block. MP4 sample tables required. | Independent 32-bit encoder, uncommon edit lists and non-FFmpeg files. |
-| WavPack | 4.x/5.x integer lossless, mono/stereo, 32-bit block positions. Checks sample CRC and extended bits where present. Replays for seeks. | More native encoder presets beyond FFmpeg. No hybrid/correction, DSD, multichannel groups, float or file MD5 verification. |
+| WavPack | 4.x/5.x integer lossless, mono/stereo, 32-bit block positions. Checks sample CRC and extended bits where present. Header-based seeks since v1.1.0. | More native encoder presets beyond FFmpeg. No hybrid/correction, DSD, multichannel groups, float or file MD5 verification. |
 | Monkey's Audio | 3.99, standard descriptor and header, embedded frame table, 16/24-bit mono/stereo, below 4 GiB. Checks each decoded frame CRC. | Real-world coverage is limited to 16-bit stereo Normal. Validate other compression levels, 24-bit and pseudo-stereo separately. No legacy header, APEv2 tags or whole-file MD5 verification. |
 
 The readers bound packet, table or block sizes, not total decode time. For untrusted streams enforce application-level input, output and time limits. Container identification does not guarantee the next block is valid.
