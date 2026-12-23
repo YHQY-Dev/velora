@@ -8,7 +8,7 @@ BENCH_CLI=1 go test -v -cpu=1 -bench=Audio -benchtime=100ms -count=3
 AUDIO_SOURCE=/path/to/song.flac BENCH_CLI=1 go test -v -cpu=1 -bench=Audio -benchtime=100ms -count=3
 ```
 
-`AUDIO_SOURCE` selects the 30–60 s interval of an external recording. Otherwise `audio_test.go` generates a stereo sine/chirp. Both runs encode in memory outside the timers. Stereo at 44.1 kHz except 48 kHz Opus; WAVE and FLAC are 16-bit, Vorbis q5, MP3 without Xing, AAC-LC ADTS and Opus at 192 kb/s. No music is distributed. The published music run uses the 50,893,686-byte FLAC from [the paired tests](../../docs/performance.md).
+`AUDIO_SOURCE` selects the 30–60 s interval of an external recording. Otherwise `audio_test.go` generates a stereo sine/chirp. Both runs encode in memory outside the timers. Stereo at 44.1 kHz except 48 kHz Opus; WAVE and FLAC are 16-bit (FLAC block size fixed at 1024 samples to keep workspace budgets comparable across FFmpeg versions), Vorbis q5, MP3 without Xing, AAC-LC ADTS and Opus at 192 kb/s. No music is distributed. The published music run uses the 50,893,686-byte FLAC from [the paired tests](../../docs/performance.md).
 
 ## Resource reports
 

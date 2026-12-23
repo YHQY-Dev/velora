@@ -26,7 +26,9 @@ type format struct {
 
 var formats = []format{
 	{"WAVE", []string{"-c:a", "pcm_s16le", "-f", "wav"}},
-	{"FLAC", []string{"-c:a", "flac", "-sample_fmt", "s16", "-f", "flac"}},
+	// Decoder workspaces scale with STREAMINFO.max_block_size. FFmpeg
+	// defaults vary across versions (1024 vs 4608 at 44.1 kHz).
+	{"FLAC", []string{"-c:a", "flac", "-sample_fmt", "s16", "-frame_size", "1024", "-f", "flac"}},
 	{"MP3", []string{"-c:a", "libmp3lame", "-b:a", "192k", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3"}},
 	{"Vorbis", []string{"-c:a", "libvorbis", "-q:a", "5", "-f", "ogg"}},
 	{"AAC", []string{"-c:a", "aac", "-b:a", "192k", "-f", "adts"}},
@@ -53,6 +55,9 @@ func input(t testing.TB, f format) []byte {
 	args = append(args, "-map", "0:a:0", "-ac", "2", "-t", "30")
 	args = append(args, f.options...)
 	data := ff(t, nil, append(args, "-")...)
+	if f.name == "FLAC" && (len(data) < 12 || string(data[:4]) != "fLaC" || binary.BigEndian.Uint16(data[10:12]) != 1024) {
+		t.Fatal("FLAC encoder did not honor the 1024-sample block size")
+	}
 	if f.name == "WAVE" {
 		// FFmpeg cannot patch RIFF lengths on stdout. Close the stream here.
 		if len(data) < 44 {
