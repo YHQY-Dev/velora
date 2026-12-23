@@ -19,7 +19,7 @@ return err
 
 PCM is interleaved at the original rate and channel count. WAVE and FLAC retain their bit depth. Eight-bit samples are unsigned; 16-, 24- and 32-bit samples are signed little-endian integers. The caller owns the input stream.
 
-- **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. Float and extensible WAVE are not supported.
+- **WAVE**: reads the first integer PCM data chunk, skipping unknown chunks and padding. [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) integer PCM preserves container width and channel order. Float WAVE is not supported.
 - **FLAC**: [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639), 1–8 channels, constant, verbatim, fixed and LPC subframes. Checks CRC-8 and CRC-16 before releasing each frame. For a separate full-stream MD5 check, call `velora.VerifyFLAC(src)` from the beginning. A missing checksum returns `ErrNoFLACDigest`.
 - **MP3 (experimental)**: MPEG-1/2/2.5 Layer III at nine rates from 8 to 48 kHz, mono, stereo, mid/side and intensity stereo, CBR or VBR, S16LE output. Call `Metadata()` on the decoder returned by `OpenMP3` for Xing, Info or VBRI frame and byte counts. Valid LAME or compatible tags enable gapless trimming. No free format or CRC verification.
 - **Ogg Vorbis (experimental)**: floor 0/1, residue 0/1/2, S16LE in Vorbis channel order, page CRC validation and final granule trimming. Same-format chained links and exact frame seeking are supported; backward seeks can reuse page checkpoints. No multiplexing or Ogg FLAC. The [30-second stereo benchmark](docs/performance.md) took **15.33 ms**.

@@ -66,6 +66,44 @@ func TestWAVEStreaming(t *testing.T) {
 	}
 }
 
+func TestWAVEExtensible(t *testing.T) {
+	pcm := []byte{0, 1, 2, 0, 3, 4, 0, 5, 6, 0, 7, 8}
+	raw := waveFile(2, 24, pcm)
+	start := bytes.Index(raw, []byte("fmt ")) + 8
+	ext := []byte{20, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113}
+	data := append(append(append([]byte{}, raw[:start+18]...), ext...), raw[start+18:]...)
+	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+	data[start-4] = 40
+	data[start] = 254
+	data[start+1] = 255
+	data[start+16] = 22
+	d, e := velora.Open(bytes.NewReader(data))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if d.Format().BitsPerSample != 24 {
+		t.Fatal(d.Format())
+	}
+	if e := d.(velora.SeekableDecoder).SeekFrame(1); e != nil {
+		t.Fatal(e)
+	}
+	out, e := io.ReadAll(d)
+	if e != nil || !bytes.Equal(out, pcm[6:]) {
+		t.Fatal(out, e)
+	}
+	for _, tc := range []struct {
+		at    int
+		value byte
+		want  error
+	}{{16, 21, velora.ErrInvalidWAVE}, {16, 23, velora.ErrInvalidWAVE}, {18, 25, velora.ErrInvalidWAVE}, {20, 7, velora.ErrInvalidWAVE}, {24, 3, velora.ErrUnsupportedWAVE}, {39, 0, velora.ErrUnsupportedWAVE}} {
+		bad := bytes.Clone(data)
+		bad[start+tc.at] = tc.value
+		if _, e := velora.Open(bytes.NewReader(bad)); !errors.Is(e, tc.want) {
+			t.Fatal(tc.at, e)
+		}
+	}
+}
+
 func TestWAVEFailures(t *testing.T) {
 	valid := waveFile(2, 16, []byte{1, 2, 3, 4})
 	data := bytes.Index(valid, []byte("data"))

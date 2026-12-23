@@ -19,7 +19,7 @@ return err
 
 输出保留采样率和声道数，按声道交错排列。WAVE 和 FLAC 还保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
 
-- **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。暂不支持浮点和扩展格式。
+- **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。不支持浮点 WAVE。
 - **FLAC**：依据 [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639) 实现，支持 1～8 声道、恒定值、原始采样、固定预测和 LPC。逐帧验证 CRC-8 和 CRC-16。如需额外校验整个音频流的 MD5，可从文件开头调用 `velora.VerifyFLAC(src)`；未提供摘要时返回 `ErrNoFLACDigest`。
 - **MP3（实验性）**：支持 MPEG-1/2/2.5 Layer III 的 9 种采样率（8～48 kHz），单声道、立体声、中侧与强度立体声，CBR 和 VBR，输出有符号 S16LE。`OpenMP3` 返回的解码器可通过 `Metadata()` 读取 Xing、Info 或 VBRI 的帧数和字节数。有效的 LAME 或兼容标签会触发无缝裁剪。暂不支持自由码率和 CRC 校验。
 - **Ogg Vorbis（实验性）**：支持 Floor 0/1、Residue 0/1/2，按 Vorbis 声道顺序输出 S16LE，校验页 CRC，按结束页的采样位置裁剪。支持同采样率、同声道数的链式播放，以及可跳转输入上的精确定位（复用已解码页的检查点）。不支持多流复用或 Ogg FLAC。30 秒立体声合成音频解码耗时 **15.33 ms**，详见[测试方法](docs/performance.md)。

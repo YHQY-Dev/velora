@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math/bits"
 )
 
 var (
@@ -68,8 +69,22 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 			if err := readHeader(src, header[:16]); err != nil {
 				return nil, err
 			}
+			fields := [16]byte(header[:16])
+			if le.Uint16(fields[:]) == 0xfffe {
+				if size < 40 {
+					return nil, ErrInvalidWAVE
+				}
+				if err := readHeader(src, header[:24]); err != nil {
+					return nil, err
+				}
+				if err := validateExtension(fields, header[:24], size); err != nil {
+					return nil, err
+				}
+				le.PutUint16(fields[:], 1)
+				padded -= 24
+			}
 			var err error
-			format, err = parsePCM([16]byte(header[:16]))
+			format, err = parsePCM(fields)
 			if err != nil {
 				return nil, err
 			}
@@ -110,6 +125,27 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 		}
 	}
 	return nil, ErrInvalidWAVE
+}
+
+// WAVEFORMATEXTENSIBLE retains the container width and encoded channel order.
+// A zero speaker mask leaves the layout unspecified.
+func validateExtension(fields [16]byte, ext []byte, size int64) error {
+	le := binary.LittleEndian
+	extra := int64(le.Uint16(ext))
+	if extra < 22 || extra > size-18 {
+		return ErrInvalidWAVE
+	}
+	const pcmGUID = "\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+	if string(ext[8:24]) != pcmGUID {
+		return ErrUnsupportedWAVE
+	}
+	if le.Uint16(ext[2:]) > le.Uint16(fields[14:]) {
+		return ErrInvalidWAVE
+	}
+	if mask := le.Uint32(ext[4:]); mask != 0 && bits.OnesCount32(mask) != int(le.Uint16(fields[2:])) {
+		return ErrInvalidWAVE
+	}
+	return nil
 }
 
 func parsePCM(fields [16]byte) (PCMFormat, error) {
