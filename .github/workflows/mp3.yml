@@ -48,6 +48,7 @@ jobs:
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
           go test . -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
           go test . -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2
+          go test ./metadata -run '^$' -fuzz '^FuzzRead$' -fuzztime=15s -parallel=2
       - name: Concurrent stream race checks
         working-directory: candidate
         # Only Go's race detector requires the native toolchain.
