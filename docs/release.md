@@ -1,6 +1,6 @@
 # Velora 1.0 preparation
 
-This is a review checklist, not a release announcement. No version is assigned here. See the [API contract](api.md), [format limits](containers.md) and [performance methodology](performance.md).
+The first candidate is `v1.0.0-rc.1`. It is a prerelease, not a stable version. See the [API contract](api.md), [format limits](containers.md) and [performance methodology](performance.md).
 
 ## Proposed scope
 
@@ -50,8 +50,8 @@ Use FFmpeg with libmp3lame, libvorbis, libopus, AAC, ALAC and WavPack encoders. 
 
 ## Decisions and gates before tagging
 
-- [ ] Choose and add a project license with the rights holder's approval. Retain the RFC 6716 [Opus notice](../internal/opus/COPYING) and review dependency notices, format constants and distribution terms. There is no root license yet.
-- [ ] Agree on public package scope and experimental profiles. Decide whether to cut `v1.0.0-rc.1` for downstream testing before a stable tag.
+- [x] Adopt [Apache-2.0](../LICENSE) for Velora. The RFC 6716 [Opus notice](../internal/opus/COPYING) continues to apply to its covered material and must accompany redistributions as required. Review third-party terms when packaging binaries.
+- [x] Use a release candidate for downstream testing. Freeze the public Go API for review, including `metadata` and `packets`. Experimental codec coverage is not a guarantee of support for every profile.
 - [ ] Push the reviewed candidate and require green Go checks plus native Linux amd64/arm64 audio checks, race tests and paired performance comparisons on that exact revision. The previous [audio run](https://github.com/YHQY-Dev/velora/actions/runs/51337865445) passed amd64 but failed the ARM64 rotation assertion. The local test now accounts for fused rounding and skips the dependent FLAC comparison when checkout never ran. Native confirmation is still required.
 - [ ] Review the remaining fixture gaps above and obtain independent conformance results, or explicitly exclude unverified profiles from the stable guarantee.
 - [ ] Validate the chosen candidate in a clean downstream module, review exported API differences and release notes, then authorize tagging and publication separately. Do not move a published tag.

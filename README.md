@@ -1,6 +1,6 @@
 # Velora
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Apache-2.0](LICENSE) · [Opus third-party notice](internal/opus/COPYING)
 
 Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. It is **pre-1.0**. See the [release checklist](docs/release.md) for current validation and known limits.
 

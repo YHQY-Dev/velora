@@ -1,6 +1,6 @@
 # Velora
 
-[English](README.md)
+[English](README.md) · [Apache-2.0 许可证](LICENSE) · [Opus 第三方声明](internal/opus/COPYING)
 
 Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。**尚未发布 1.0**，验证结果与待确认项见[发布清单](docs/release.md)。
 
