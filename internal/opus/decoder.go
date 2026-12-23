@@ -1,0 +1,179 @@
+package opus
+
+import (
+	"encoding/binary"
+	"github.com/YHQY-Dev/velora/packets"
+	"math"
+)
+
+// Decoder consumes one mapping-family-zero Ogg link. Position includes
+// encoder lookahead: both pre-skip and EOS granules use the 48 kHz clock.
+type Decoder struct {
+	src       *packets.Opus
+	speech    speech
+	transform transform
+	position  int64
+	first     bool
+	gain      float64
+	mode      int
+	frames    [48][]byte
+	pcm       [5760 * 4]byte
+	pending   []byte
+}
+
+func New(src *packets.Opus) *Decoder {
+	return &Decoder{src: src, first: true, gain: math.Exp2(float64(src.GainQ8) * math.Log2(10) / 5120)}
+}
+func (d *Decoder) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for len(d.pending) == 0 {
+		packet, err := d.src.Next()
+		if err != nil {
+			return 0, err
+		}
+		if err = d.packet(packet); err != nil {
+			return 0, err
+		}
+	}
+	n := copy(p, d.pending)
+	d.pending = d.pending[n:]
+	return n, nil
+}
+func (d *Decoder) packet(p packets.OpusPacket) error {
+	frames, err := p.Frames(d.frames[:0])
+	if err != nil || len(frames) == 0 {
+		return packets.ErrInvalid
+	}
+	n := p.Samples / len(frames)
+	ch := d.src.Channels
+	step := 2 * ch
+	toc := int(p.Data[0])
+	coded := 1 + ((toc >> 2) & 1)
+	end := d.position + int64(p.Samples)
+	skip := 0
+	if d.position < int64(d.src.PreSkip) {
+		skip = min(int(int64(d.src.PreSkip)-d.position), p.Samples)
+	}
+	limit := p.Samples
+	if p.Granule >= 0 {
+		if d.first && p.Granule > end {
+			end = p.Granule
+		}
+		d.first = false
+		if p.EOS {
+			if p.Granule > end || end-p.Granule > int64(limit) {
+				return packets.ErrInvalid
+			}
+			limit -= int(end - p.Granule)
+		} else if end != p.Granule {
+			return packets.ErrInvalid
+		}
+	}
+	for j, f := range frames {
+		var out [2][2880]float64
+		if err = d.frame(f, toc>>3, coded, n, &out); err != nil {
+			return err
+		}
+		for i := 0; i < n; i++ {
+			for c := 0; c < ch; c++ {
+				v := out[0][i]
+				if coded == 2 {
+					if ch == 1 {
+						v = (v + out[1][i]) * .5
+					} else {
+						v = out[c][i]
+					}
+				}
+				binary.LittleEndian.PutUint16(d.pcm[(j*n+i)*step+2*c:], uint16(int16(math.Round(clip(v*d.gain)))))
+			}
+		}
+	}
+	d.position = end
+	d.pending = d.pcm[min(skip, limit)*step : limit*step]
+	return nil
+}
+
+// A redundant CELT frame bridges a mode switch (RFC 6716 §4.5.1.4).
+func (d *Decoder) transition(data []byte, cfg, ch, n int, leading bool, out *[2][2880]float64) {
+	var y [2][2880]float64
+	r := NewRange(data)
+	bw := [8]int{17, 17, 21, 21, 21, 21, 25, 29}[cfg/2]
+	d.transform.decode(&r, bw, ch, 240, &y)
+	for c := 0; c < ch; c++ {
+		start := n - 120
+		if leading {
+			copy(out[c][:120], y[c][:120])
+			start = 120
+		}
+		for j, w := range window {
+			v := w * w
+			if leading {
+				v = 1 - v
+			}
+			out[c][start+j] += v * (y[c][120+j] - out[c][start+j])
+		}
+	}
+}
+func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) error {
+	if len(f) < 2 {
+		return nil
+	}
+	r := NewRange(f)
+	mode := 1 + flag(config >= 12) + flag(config >= 16)
+	if mode != 3 && d.mode == 3 {
+		d.speech = speech{}
+	}
+	var extra []byte
+	leading := false
+	if config < 16 {
+		d.speech.decode(&r, [4]int{8, 12, 16, 16}[config/4], ch, n, out)
+		// Exclude redundant transition data from the shared CELT bit budget.
+		if mode == 1 && r.Tell()+17 <= len(f)*8 || mode == 2 && r.Tell()+37 <= len(f)*8 && r.Bit(12) {
+			leading = r.Bit(1)
+			bytes := len(f) - (r.Tell()+7)/8
+			if mode == 2 {
+				bytes = 2 + int(r.Uniform(256))
+			}
+			if r.Tell() > 8*(len(f)-bytes) {
+				return packets.ErrInvalid
+			}
+			r.data = f[:len(f)-bytes]
+			extra = f[len(r.data):]
+		}
+	}
+	var prefix [2][240]float64
+	if leading {
+		d.transition(extra, config, ch, n, true, out)
+		for c := 0; c < ch; c++ {
+			copy(prefix[c][:], out[c][:240])
+		}
+	}
+	if config >= 12 {
+		if d.mode != mode {
+			d.transform = transform{plans: d.transform.plans}
+		}
+		d.transform.decode(&r, config, ch, n, out)
+	}
+	if leading && mode == 2 {
+		for c := 0; c < ch; c++ {
+			copy(out[c][:120], prefix[c][:120])
+			for j, w := range window {
+				out[c][120+j] = prefix[c][120+j] + w*w*(out[c][120+j]-prefix[c][120+j])
+			}
+		}
+	}
+	d.mode = mode
+	if len(extra) > 0 && !leading {
+		d.transform = transform{plans: d.transform.plans}
+		d.transition(extra, config, ch, n, false, out)
+		d.mode = 3
+	}
+	// SILK-only packets may omit trailing zero octets. Only CELT has
+	// a backwards raw-bit stream whose budget must not be exceeded.
+	if r.bad || config >= 12 && r.Invalid() {
+		return packets.ErrInvalid
+	}
+	return nil
+}
