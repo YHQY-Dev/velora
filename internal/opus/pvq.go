@@ -140,9 +140,9 @@ func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, 
 	}
 	l.remaining -= cost
 	if q == 0 {
-		// A zero-angle partition is silent, not a noise-filled band.
-		// Consuming random values here would desynchronize later bands.
-		if gain == 0 {
+		// Side partitions have no folding or noise fill. Advancing the
+		// random generator here would also corrupt the following bands.
+		if gain == 0 || l.side {
 			return
 		}
 		for i := range x {

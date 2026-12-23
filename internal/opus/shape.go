@@ -176,10 +176,15 @@ func (l *layout) mono(i, budget int, x, low []float64) {
 		for j := extra; j > 0; j-- {
 			haar(low, blocks>>j)
 		}
-		permute(low, blocks<<merge, !l.short, true)
+		if blocks > 1 {
+			permute(low, blocks<<merge, !l.short, true)
+		}
 	}
 	l.partition(i, l.lm, budget, blocks, x, low, 1)
-	permute(x, blocks<<merge, !l.short, false)
+	// Fully recombined transients have a single frequency-ordered block.
+	if blocks > 1 {
+		permute(x, blocks<<merge, !l.short, false)
+	}
 	for ; extra > 0; extra-- {
 		blocks /= 2
 		haar(x, blocks)
@@ -188,6 +193,12 @@ func (l *layout) mono(i, budget int, x, low []float64) {
 		haar(x, 1<<j)
 	}
 }
+func (l *layout) sideBand(i, budget int, y []float64) {
+	l.side = true
+	l.mono(i, budget, y, nil)
+	l.side = false
+}
+
 func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
 	n := len(x)
 	if n == 1 {
@@ -230,10 +241,10 @@ func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
 			// A zero-width side has no folding source and must not
 			// advance the noise generator for subsequent bands.
 			if angle != 0 {
-				l.mono(i, b, y, nil)
+				l.sideBand(i, b, y)
 			}
 		} else {
-			l.mono(i, b, y, nil)
+			l.sideBand(i, b, y)
 			if angle < 16384 {
 				a += max(0, b-before+l.remaining-24)
 			}

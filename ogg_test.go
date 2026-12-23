@@ -180,7 +180,7 @@ func FuzzOgg(f *testing.F) {
 	})
 }
 
-func checkOpusPCM(t *testing.T, decoded, want []byte) {
+func checkOpusPCM(t *testing.T, decoded, want []byte, minRatio float64) {
 	t.Helper()
 	if len(decoded) != len(want) {
 		t.Fatalf("Opus PCM length %d, want %d", len(decoded), len(want))
@@ -192,8 +192,8 @@ func checkOpusPCM(t *testing.T, decoded, want []byte) {
 		energy += a * a
 		noise += (a - b) * (a - b)
 	}
-	if energy == 0 || noise*100 > energy {
-		t.Fatal("Opus SNR below 20 dB", energy, noise)
+	if energy == 0 || noise*minRatio > energy {
+		t.Fatal("Opus signal/error energy ratio below", minRatio, energy, noise)
 	}
 }
 
@@ -241,9 +241,16 @@ func TestContainerFFmpeg(t *testing.T) {
 	}
 	// Low-rate sweeps exercise SILK feedback and CELT noise filling in
 	// hybrid frames. A length check alone misses both failure modes.
-	for _, tc := range []struct{ signal, rate string }{
-		{"0.42*sin(18000*t*t)", "12k"},
-		{"0.42*sin(18000*t*t)|0.42*sin(18000*t*t+500*t)", "24k"},
+	const bursts = `0.5*sin(t*4832)*lt(mod(t\,0.053)\,0.024)`
+	for _, tc := range []struct {
+		signal, rate string
+		ratio        float64
+	}{
+		{"0.42*sin(18000*t*t)", "12k", 100},
+		{"0.42*sin(18000*t*t)|0.42*sin(18000*t*t+500*t)", "24k", 100},
+		// Correlated transients exercise full time-frequency recombination
+		// and zero-pulse stereo side partitions in CELT.
+		{bursts + "|" + bursts + "+0.02*sin(8981*t)", "192k", 1e6},
 	} {
 		t.Run("OpusSweep"+tc.rate, func(t *testing.T) {
 			stream := run(nil, "-f", "lavfi", "-i", "aevalsrc="+tc.signal+":s=48000", "-t", "2", "-c:a", "libopus", "-b:a", tc.rate, "-f", "ogg", "-")
@@ -255,7 +262,7 @@ func TestContainerFFmpeg(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkOpusPCM(t, got, run(stream, "-c:a", "libopus", "-i", "-", "-f", "s16le", "-"))
+			checkOpusPCM(t, got, run(stream, "-c:a", "libopus", "-i", "-", "-f", "s16le", "-"), tc.ratio)
 		})
 	}
 	opus := run(nil, append(input, "libopus", "-f", "ogg", "-")...)
@@ -268,7 +275,7 @@ func TestContainerFFmpeg(t *testing.T) {
 	if err != nil || len(decoded) != len(want) {
 		t.Fatal(len(decoded), len(want), err)
 	}
-	checkOpusPCM(t, decoded, want)
+	checkOpusPCM(t, decoded, want, 100)
 	if err = od.(velora.SeekableDecoder).SeekFrame(32000); err != nil {
 		t.Fatal(err)
 	}
