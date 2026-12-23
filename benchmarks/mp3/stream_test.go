@@ -14,7 +14,11 @@ import (
 func BenchmarkStream(b *testing.B) {
 	for _, name := range []string{"Stereo", "Mono"} {
 		b.Run(name, func(b *testing.B) {
-			path := os.Getenv("MP3_" + name)
+			codec := os.Getenv("BENCH_CODEC")
+			if codec == "" {
+				codec = "MP3"
+			}
+			path := os.Getenv(codec + "_" + name)
 			if path == "" {
 				b.Skip("no CI input")
 			}
@@ -27,7 +31,15 @@ func BenchmarkStream(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				d, e := velora.OpenMP3(pipe{bytes.NewReader(data)})
+				src := pipe{bytes.NewReader(data)}
+				var d velora.Decoder
+				if codec == "Vorbis" || codec == "AAC" || codec == "Opus" {
+					d, e = velora.Open(src)
+				} else if codec == "FLAC" {
+					d, e = velora.OpenFLAC(src)
+				} else {
+					d, e = velora.OpenMP3(src)
+				}
 				if e != nil {
 					b.Fatal(e)
 				}

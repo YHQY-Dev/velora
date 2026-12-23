@@ -1,4 +1,4 @@
-name: MP3 verification
+name: Audio verification
 on:
   push:
     branches: [main]
@@ -53,10 +53,22 @@ jobs:
           persist-credentials: false
       - name: Compare alternating single-CPU runs
         if: env.BASE != '0000000000000000000000000000000000000000'
-        run: bash candidate/benchmarks/mp3/compare.sh baseline results
+        run: bash candidate/benchmarks/mp3/compare.sh baseline results/mp3
+      - name: Compare FLAC throughput and allocations
+        if: ${{ !cancelled() && env.BASE != '0000000000000000000000000000000000000000' }}
+        run: bash candidate/benchmarks/mp3/compare.sh baseline results/flac FLAC
+      - name: Compare Vorbis when the baseline supports it
+        if: ${{ !cancelled() && hashFiles('baseline/internal/vorbis/stream.go') != '' }}
+        run: bash candidate/benchmarks/mp3/compare.sh baseline results/vorbis Vorbis
+      - name: Compare Opus when the baseline supports it
+        if: ${{ !cancelled() && hashFiles('baseline/internal/opus/decoder.go') != '' }}
+        run: bash candidate/benchmarks/mp3/compare.sh baseline results/opus Opus
+      - name: Compare AAC when the baseline supports it
+        if: ${{ !cancelled() && hashFiles('baseline/aac.go') != '' }}
+        run: bash candidate/benchmarks/mp3/compare.sh baseline results/aac AAC
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mp3-${{ matrix.runner }}
+          name: audio-${{ matrix.runner }}
           path: results/
           if-no-files-found: ignore
