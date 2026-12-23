@@ -2,7 +2,11 @@
 
 [English](README.md) · [Apache-2.0 许可证](LICENSE) · [Opus 第三方声明](internal/opus/COPYING)
 
-Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。**尚未发布 1.0**，验证结果与待确认项见[发布清单](docs/release.md)。
+Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。ALAC、WavPack 和 Monkey’s Audio 仍为实验性支持。详见[验证结果与已知限制](docs/release.md)。
+
+```sh
+go get github.com/YHQY-Dev/velora@v1.0.0
+```
 
 `velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/WAVE、原生 FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus。M4A（AAC-LC 或 ALAC）需要随机访问，其余格式可从管道读取。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
 

@@ -1,11 +1,11 @@
-# Velora 1.0 preparation
+# Velora v1.0.0
 
-The first candidate is `v1.0.0-rc.1`. It is a prerelease, not a stable version. See the [API contract](api.md), [format limits](containers.md) and [performance methodology](performance.md).
+The first stable release keeps the public API and decoder implementations of `v1.0.0-rc.1`. It adds compatibility tests and an automated API comparison. See the [API contract](api.md), [format limits](containers.md) and [performance methodology](performance.md).
 
-## Proposed scope
+## Frozen API and experimental coverage
 
 - Module `github.com/YHQY-Dev/velora`, Go 1.20+, no CGO, no device or external executable at runtime. The root module uses `golang.org/x/sys` for CPU feature detection. Peer decoders live only in separate benchmark modules.
-- Review the contracts of `Open`, `OpenFloat32`, `Info`, `SeekFrame`, options and error categories before freezing them. Include `metadata` and `packets` in the compatibility decision: both are already importable. In particular, the pre-release `packets.AAC` result type is now `packets.Audio`. Callers that decode M4A packets themselves must check `ALAC` before assuming AAC.
+- The API freeze covers the root package, `metadata` and `packets`. Go checks compare module exports against `08e375bb654218b48af84a942fb6ece49c37eaa0` (`v1.0.0-rc.1`) using `apidiff`. During the freeze both additions and incompatible changes require review. Behavioral compatibility still requires tests. In particular, the pre-release `packets.AAC` result type is now `packets.Audio`. Callers that decode M4A packets themselves must check `ALAC` before assuming AAC.
 - Distinguish **Go API stability** from **codec coverage**. Experimental readers can reject unsupported profiles. No blanket bit-exactness claim for lossy codecs. No network recovery, DRM, resampling, audio playback or encoding API.
 
 ## New lossless readers
@@ -13,7 +13,7 @@ The first candidate is `v1.0.0-rc.1`. It is a prerelease, not a stable version. 
 | Format | Implemented boundary | Remaining validation |
 |---|---|---|
 | ALAC | Single-track M4A, mono/stereo, 16/24/32-bit integers, fixed block length except the last block. MP4 sample tables required. | Independent 32-bit encoder, uncommon edit lists and non-FFmpeg files. |
-| WavPack | 4.x/5.x integer lossless, mono/stereo, 32-bit block positions. Checks sample CRC and extended bits where present. Replays for seeks. | More native encoder presets, 8-bit and false stereo. No hybrid/correction, DSD, multichannel groups, float or file MD5 verification. |
+| WavPack | 4.x/5.x integer lossless, mono/stereo, 32-bit block positions. Checks sample CRC and extended bits where present. Replays for seeks. | More native encoder presets beyond FFmpeg. No hybrid/correction, DSD, multichannel groups, float or file MD5 verification. |
 | Monkey's Audio | 3.99, standard descriptor and header, embedded frame table, 16/24-bit mono/stereo, below 4 GiB. Checks each decoded frame CRC. | Real-world coverage is limited to 16-bit stereo Normal. Validate other compression levels, 24-bit and pseudo-stereo separately. No legacy header, APEv2 tags or whole-file MD5 verification. |
 
 The readers bound packet, table or block sizes, not total decode time. For untrusted streams enforce application-level input, output and time limits. Container identification does not guarantee the next block is valid.
@@ -30,6 +30,12 @@ Windows/amd64, Go 1.27.0 and 1.20.14, FFmpeg 9.0.2. No music files are tracked.
 - ALAC and WavPack: decoded PCM matched FFmpeg for 44 external encodes (11 local FLAC sources × two codecs × two sample formats). Six seconds starting at 30 s, audio only, `asetnsamples=n=4096:p=0`, encoder input `s16p` or `s32p`. The comparison uses the encoded file's native output width, not the source FLAC width. Automated tests use generated signals instead.
 - APE: [external sample](https://samples.ffmpeg.org/A-codecs/lossless/luckynight.ape), SHA-256 `6a7b79a6d530e9847c18119d627bd43c8d27dcefb3ec7ec979b9b6306e34ac15`. All 2,667,168 stereo frames (10,668,672 bytes) matched FFmpeg S16LE. 100 seeks checked, including all 37 frame starts. A synthetic two-frame stream tests range symbols, seeking, corruption and truncation in the repository.
 - `FuzzOpen`: 6,489,161 executions in 60 s. `FuzzElement`: 3,836,841 in 20 s. Passing these runs does not prove parser safety.
+
+## RC.1 downstream validation
+
+- A Windows/amd64 player built against the published module without a local replacement. Its file-backed playback path decoded 11 FLAC files and one MP3 (2,888.48 seconds total). All 240 post-EOF seek probes matched sequential float samples. No recordings are distributed. This tests the decoder and player adapter, not audible device output.
+- Generated MP3/FLAC input: 100 replacements with independent loop readers, 1,000 exact seeks and 20 Windows decode-ring replacements with 50 rapid seek requests each. Mono expansion, final partial reads, rewind and seeking before download completion passed. All ten 15-minute long-stream cases passed again.
+- The FFmpeg matrix adds ALAC compression level 0 and order 12 at 96 kHz, plus WavPack unsigned 8-bit, false stereo, joint and independent stereo. APE checks two one-sample frames for each of 20 combinations (levels 1000–5000, 16/24-bit, mono/pseudo-stereo) against known PCM and FFmpeg. These do **not** test sustained adaptive prediction at every level. The experimental profiles remain outside the stable coverage guarantee.
 
 ## Recheck from a clean candidate
 
@@ -52,6 +58,6 @@ Use FFmpeg with libmp3lame, libvorbis, libopus, AAC, ALAC and WavPack encoders. 
 
 - [x] Adopt [Apache-2.0](../LICENSE) for Velora. The RFC 6716 [Opus notice](../internal/opus/COPYING) continues to apply to its covered material and must accompany redistributions as required. Review third-party terms when packaging binaries.
 - [x] Use a release candidate for downstream testing. Freeze the public Go API for review, including `metadata` and `packets`. Experimental codec coverage is not a guarantee of support for every profile.
-- [ ] Push the reviewed candidate and require green Go checks plus native Linux amd64/arm64 audio checks, race tests and paired performance comparisons on that exact revision. The previous [audio run](https://github.com/YHQY-Dev/velora/actions/runs/51337865445) passed amd64 but failed the ARM64 rotation assertion. The local test now accounts for fused rounding and skips the dependent FLAC comparison when checkout never ran. Native confirmation is still required.
-- [ ] Review the remaining fixture gaps above and obtain independent conformance results, or explicitly exclude unverified profiles from the stable guarantee.
-- [ ] Validate the chosen candidate in a clean downstream module, review exported API differences and release notes, then authorize tagging and publication separately. Do not move a published tag.
+- [x] RC.1 passed [Go checks](https://github.com/YHQY-Dev/velora/actions/runs/51347373104) and [native Linux amd64/arm64 audio, race and performance checks](https://github.com/YHQY-Dev/velora/actions/runs/51347372903). A clean downstream module installed the tag under Go 1.20.14 and 1.27.0.
+- [x] Exclude unverified experimental profiles from the stable guarantee.
+- Publish only after the final revision passes all checks, including the API comparison. Use the [release page](https://github.com/YHQY-Dev/velora/releases/tag/v1.0.0) to identify the published revision. Do not move a published tag.

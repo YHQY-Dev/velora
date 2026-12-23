@@ -2,7 +2,11 @@
 
 [简体中文](README.zh-CN.md) · [Apache-2.0](LICENSE) · [Opus third-party notice](internal/opus/COPYING)
 
-Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. It is **pre-1.0**. See the [release checklist](docs/release.md) for current validation and known limits.
+Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. Version 1.0 stabilizes the public Go API. ALAC, WavPack and Monkey's Audio remain experimental. See [validation and known limits](docs/release.md).
+
+```sh
+go get github.com/YHQY-Dev/velora@v1.0.0
+```
 
 `velora.Open(src)` detects AIFF/AIFF-C, RIFF/WAVE, native FLAC, WavPack, Monkey's Audio, MP3, ADTS AAC-LC, Ogg Vorbis and Ogg Opus by signature. M4A (AAC-LC or ALAC) requires random access. Other formats can be read from a pipe. Use `OpenWAVE`, `OpenFLAC`, `OpenMP3` or `OpenOgg` when the format is known.
 
