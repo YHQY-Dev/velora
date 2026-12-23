@@ -92,6 +92,8 @@ func detect(src io.Reader, o options) (Decoder, error) {
 	}
 	input.prefix, input.tail = magic, src
 	switch string(magic[:]) {
+	case "MAC ":
+		return openAPE(input, original, 4)
 	case "wvpk":
 		return openWavPack(input, original, 4)
 	case "OggS":
