@@ -71,7 +71,7 @@ func descriptor(p []byte, tag byte) []byte {
 	}
 	return nil
 }
-func (a *AAC) description(src io.ReaderAt, b box) error {
+func (a *Audio) description(src io.ReaderAt, b box) error {
 	if b.end-b.start < 44 {
 		return ErrInvalid
 	}
@@ -79,7 +79,8 @@ func (a *AAC) description(src io.ReaderAt, b box) error {
 	if _, e := src.ReadAt(h[:], b.start); e != nil {
 		return e
 	}
-	if be.Uint32(h[4:]) != 1 || string(h[12:16]) != "mp4a" || be.Uint16(h[24:]) != 0 {
+	kind := string(h[12:16])
+	if be.Uint32(h[4:]) != 1 || kind != "mp4a" && kind != "alac" || be.Uint16(h[24:]) != 0 {
 		return ErrUnsupported
 	}
 	n := int64(be.Uint32(h[8:]))
@@ -88,6 +89,12 @@ func (a *AAC) description(src io.ReaderAt, b box) error {
 	}
 	b.start += 44
 	return scan(src, b, func(child box) error {
+		if kind == "alac" {
+			if child.kind != "alac" {
+				return nil
+			}
+			return a.lossless(src, child)
+		}
 		if child.kind != "esds" {
 			return nil
 		}
@@ -120,12 +127,15 @@ func (a *AAC) description(src io.ReaderAt, b box) error {
 		return a.config(int(v>>11), int(v>>7&15), int(v>>3&15))
 	})
 }
-func (a *AAC) index(src io.ReaderAt, stbl box, media []box) error {
+func (a *Audio) index(src io.ReaderAt, stbl box, media []box) error {
 	var sizes, groups, offsets []byte
+	var timing box
 	stride := 4
 	err := scan(src, stbl, func(b box) error {
 		var e error
 		switch b.kind {
+		case "stts":
+			timing = b
 		case "stsd":
 			return a.description(src, b)
 		case "stsz":
@@ -205,12 +215,15 @@ func (a *AAC) index(src io.ReaderAt, stbl box, media []box) error {
 	if len(groups) != 12 || len(a.units) != count {
 		return ErrInvalid
 	}
+	if a.ALAC != nil {
+		return a.durations(src, timing)
+	}
 	return nil
 }
 
 // OpenM4A opens a non-fragmented, single-track MP4 file. Offsets are relative
 // to the beginning of src; size is the complete file length in bytes.
-func OpenM4A(src io.ReaderAt, size int64) (*AAC, error) {
+func OpenM4A(src io.ReaderAt, size int64) (*Audio, error) {
 	var media []box
 	var movie box
 	if size < 8 {
@@ -273,7 +286,7 @@ func OpenM4A(src io.ReaderAt, size int64) (*AAC, error) {
 		}
 		parent = child
 	}
-	a := &AAC{file: src}
+	a := &Audio{file: src}
 	if err := a.index(src, parent, media); err != nil {
 		return nil, err
 	}
@@ -302,7 +315,7 @@ func timescale(src io.ReaderAt, b box) (int64, error) {
 	}
 	return int64(scale), nil
 }
-func (a *AAC) timeline(src io.ReaderAt, edit, movie, media box) error {
+func (a *Audio) timeline(src io.ReaderAt, edit, movie, media box) error {
 	if edit.end-edit.start > 28 {
 		return ErrUnsupported
 	}
@@ -340,10 +353,16 @@ func (a *AAC) timeline(src io.ReaderAt, edit, movie, media box) error {
 		return ErrUnsupported
 	}
 	total := int64(len(a.units)) * 1024
+	if a.ALAC != nil {
+		total = a.Frames
+	}
 	if start >= total || duration > (1<<62)/rate {
 		return ErrInvalid
 	}
 	length := (duration*rate + scale/2) / scale
+	if a.ALAC != nil && start == 0 && total < (1<<62)/scale && (duration == (total*scale+rate-1)/rate || duration == total*scale/rate) {
+		length = total
+	}
 	if length > total-start {
 		length = total - start
 	}

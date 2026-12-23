@@ -16,9 +16,9 @@ func OpenADTS(src io.Reader) (Decoder, error) {
 	return openADTS(src, s, pos)
 }
 func openADTS(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
-	var reset func() (*packets.AAC, error)
+	var reset func() (*packets.Audio, error)
 	if s != nil {
-		reset = func() (*packets.AAC, error) {
+		reset = func() (*packets.Audio, error) {
 			if _, err := s.Seek(pos, io.SeekStart); err != nil {
 				return nil, err
 			}
@@ -40,12 +40,15 @@ func OpenM4A(src io.ReaderAt, size int64) (Decoder, error) {
 	}
 	// The sample table is immutable; its remaining suffix is the cursor.
 	initial := *p
-	return openAAC(p, func() (*packets.AAC, error) { next := initial; return &next, nil }, nil)
+	if p.ALAC != nil {
+		return openLossless(p)
+	}
+	return openAAC(p, func() (*packets.Audio, error) { next := initial; return &next, nil }, nil)
 }
 
 type aacStream struct {
 	container  Container
-	source     *packets.AAC
+	source     *packets.Audio
 	codec      *aac.Decoder
 	buf        [4096]byte
 	floats     []byte
@@ -61,7 +64,7 @@ func (d *aacStream) Format() PCMFormat {
 	}
 	return PCMFormat{d.source.SampleRate, d.source.Channels, depth}
 }
-func (d *aacStream) init(p *packets.AAC) error {
+func (d *aacStream) init(p *packets.Audio) error {
 	c := d.codec
 	if c == nil {
 		var e error
@@ -84,7 +87,7 @@ func (d *aacStream) init(p *packets.AAC) error {
 	}
 	return nil
 }
-func openAAC(p *packets.AAC, reset func() (*packets.AAC, error), s io.Seeker) (Decoder, error) {
+func openAAC(p *packets.Audio, reset func() (*packets.Audio, error), s io.Seeker) (Decoder, error) {
 	d := &aacStream{container: ContainerADTS}
 	if reset != nil && s == nil {
 		d.container = ContainerM4A

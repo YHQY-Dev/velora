@@ -90,6 +90,9 @@ func Open(src io.Reader, opts ...Option) (Decoder, error) {
 	case *seekMP3:
 		x.r.ConfigureIndex(o.limits(128, 544))
 	case *positioned:
+		if o.policy == SeekDisabled {
+			return x.Decoder, nil
+		}
 		if f, ok := x.Decoder.(flacStream); ok {
 			f.r.ConfigureIndex(o.limits(4096, 24))
 		}

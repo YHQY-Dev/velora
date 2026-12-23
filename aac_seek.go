@@ -8,7 +8,7 @@ import (
 
 type seekAAC struct {
 	*aacStream
-	reset    func() (*packets.AAC, error)
+	reset    func() (*packets.Audio, error)
 	s        io.Seeker
 	index    seekIndex
 	position int64

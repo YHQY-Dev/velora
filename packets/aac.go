@@ -2,9 +2,9 @@ package packets
 
 import "io"
 
-// AAC exposes unencrypted AAC-LC access units in decode order, before edits,
-// priming or padding. Each access unit represents 1024 sample frames.
-type AAC struct {
+// Audio exposes unencrypted AAC-LC or ALAC units before priming and edits.
+type Audio struct {
+	ALAC                 *LosslessConfig
 	header               [9]byte
 	SampleRate, Channels int
 	// Priming and Frames describe the playable interval of a simple M4A edit.
@@ -23,7 +23,7 @@ type unit struct {
 
 var rates = [13]int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
 
-func (a *AAC) config(profile, index, channels int) error {
+func (a *Audio) config(profile, index, channels int) error {
 	if profile != 2 || index >= len(rates) || channels == 0 || channels > 7 {
 		return ErrUnsupported
 	}
@@ -38,14 +38,14 @@ func (a *AAC) config(profile, index, channels int) error {
 }
 
 // OpenADTS reads one raw data block per frame. CRC words are skipped, not checked.
-func OpenADTS(src io.Reader) (*AAC, error) {
-	a := &AAC{src: src, pending: true}
+func OpenADTS(src io.Reader) (*Audio, error) {
+	a := &Audio{src: src, pending: true}
 	if err := a.frame(); err != nil {
 		return nil, err
 	}
 	return a, nil
 }
-func (a *AAC) frame() error {
+func (a *Audio) frame() error {
 	h := a.header[:7]
 	if _, err := io.ReadFull(a.src, h[:]); err != nil {
 		return err
@@ -82,7 +82,7 @@ func (a *AAC) frame() error {
 	}
 	return err
 }
-func (a *AAC) resize(n int) {
+func (a *Audio) resize(n int) {
 	if cap(a.data) < n {
 		size := n
 		if size < 1024 {
@@ -98,7 +98,7 @@ func (a *AAC) resize(n int) {
 // buffers. Apply the result to the same stream after restoring the ADTS
 // source position. M4A needs no external seek. Before the first Next on
 // ADTS, the first packet is preloaded and no checkpoint is available.
-func (a *AAC) Checkpoint() func() {
+func (a *Audio) Checkpoint() func() {
 	if a.pending {
 		return nil
 	}
@@ -106,8 +106,8 @@ func (a *AAC) Checkpoint() func() {
 	return func() { a.units = units; a.pending = false }
 }
 
-// Next returns one raw AAC access unit without transport headers.
-func (a *AAC) Next() ([]byte, error) {
+// Next returns one raw access unit without transport headers.
+func (a *Audio) Next() ([]byte, error) {
 	if a.file != nil {
 		if len(a.units) == 0 {
 			return nil, io.EOF
