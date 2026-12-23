@@ -31,6 +31,8 @@ The `packets` subpackage exposes `OpenOpus` (Ogg), `OpenADTS` and `OpenM4A` (sin
 
 [Paired FLAC measurements](docs/performance.md): the two 24-bit FLAC streams went from 103.50 / 203.41 ms on `816c7b7` to **93.94 / 162.76 ms** on an i5-14600K.
 
+The [resource and accuracy report](docs/performance.md) distinguishes cumulative allocation, live heap, process peak and CPU time, and measures startup, seek and playback latency. For 30 seconds of synthetic stereo audio decoded via `Open`, Vorbis dropped from 248 to 49 heap allocations and Opus from 80 to 18. [Reproduce and export JSON, CSV or Markdown](benchmarks/audio/README.md#resource-reports).
+
 The [six-format comparison](benchmarks/audio/README.md) covers full decode, first output, allocations, seeking and FFmpeg checks. The paired 30-second stereo AAC-LC benchmark took **16.13 ms**; in the earlier auto-detected comparison AAC was still substantially slower than gen2brain/aac.
 
 On seekable input, use `s, ok := d.(velora.SeekableDecoder)` and check `ok` before calling `s.SeekFrame(n)`. The absolute position counts sample frames, not bytes: `int64(d.Format().SampleRate)` is one second. WAVE seeks directly; FLAC and MP3 build sparse indexes while decoding, so the first forward seek can require decoding all preceding frames. MP3 positions start at the first sample after trimming. Vorbis, Opus and AAC-LC keep up to 64 checkpoints. A first seek into unvisited audio still requires sequential decoding. See [seek and accuracy measurements](docs/performance.md).

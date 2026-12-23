@@ -32,6 +32,8 @@ return err
 
 [FLAC 性能复测](docs/performance.md)：在 i5-14600K 上，两个 24 位 FLAC 样本的完整解码耗时从 `816c7b7` 的 103.50 / 203.41 ms 降至 **93.94 / 162.76 ms**。
 
+[资源与精度报告](docs/performance.md)区分累计分配、GC 后存活内存、进程峰值和 CPU 时间，并记录首包、定位和播放延迟。30 秒立体声合成音频通过 `Open` 完整解码，Vorbis 的堆分配从 248 次降至 49 次，Opus 从 80 次降至 18 次。[复现与导出 JSON、CSV、Markdown](benchmarks/audio/README.md#resource-reports)。
+
 [六种格式横向测试](benchmarks/audio/README.md)涵盖完整解码、首次输出、内存分配、定位和 FFmpeg 校验。配对测试中，解码 30 秒立体声合成 AAC-LC 耗时 **16.13 ms**；在此前的统一入口对比中，AAC 仍明显慢于 gen2brain/aac。
 
 输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；FLAC 和 MP3 边解码边建立稀疏索引，首次向前跳转可能需要解码此前的所有帧。MP3 从裁剪后第一个采样帧开始计数。Vorbis、Opus 和 AAC-LC 最多保留 64 个解码状态检查点，首次跳到未解码区间仍需顺序解码。详见[定位和精度实测](docs/performance.md)。

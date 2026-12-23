@@ -1,5 +1,34 @@
 # Audio decoder measurements
 
+## P17–P19: resource use, latency and output comparisons
+
+Windows/amd64, i5-14600K, Go 1.27.0. Three alternating pairs against `d7cc53e` (`b3` = baseline, `end` = candidate), median `BenchmarkAudio/<format>/Velora/Full -cpu=1 -benchtime=300ms`. Each operation includes the input wrapper, signature detection, open and complete decode of the same 30 s synthetic stereo stream; output storage is reused. [Runs](../benchmarks/audio/results/p19/paired.txt) · [Detailed metrics](../benchmarks/audio/results/p19/default.md) · [purego](../benchmarks/audio/results/p19/purego.md) · [Reproduce](../benchmarks/audio/README.md#resource-reports).
+
+| Format | Allocations before → after | Heap bytes before → after | Wall ms before → after |
+|---|---:|---:|---:|
+| WAVE | 10 → 4 | 272 → 192 | 0.172 → 0.172 |
+| FLAC | 15 → 8 | 37,472 → 25,059 | 9.667 → 9.739 |
+| MP3 | 7 → 4 | 41,132 → 41,072 | 7.286 → 7.420 |
+| Vorbis | 248 → 49 | 912,552 → 373,240 | 15.676 → 15.751 |
+| AAC | 33 → 13 | 183,148 → 127,296 | 16.429 → 16.664 |
+| Opus | 80 → 18 | 505,872 → 157,896 | 79.522 → 77.880 |
+
+These are allocation improvements, not a general speedup. MP3 remains 112 bytes above 40 KiB. FLAC now uses the standard 4 KiB buffered reader instead of 16 KiB. On two full-length 24-bit memory inputs the median changed from 93.35 to 94.98 ms and 162.79 to 163.61 ms. File and network I/O costs may differ.
+
+Ogg borrows complete packets from page storage. Vorbis stores only provably integral, bounded vectors as int16, retaining double precision otherwise. Transform coefficients are initialized once per legal size, not per decoder; FFT work stays private. The Opus shell prefix array uses 2,171 uint32 values plus row descriptors instead of a 177 × 129 grid. These shared costs are not counted as per-stream allocations. The process peak includes shared tables, input, runtime and benchmark code.
+
+### Steady state and playback
+
+In a separate isolated worker run, five formats allocated nothing between the first nonempty read and EOF. Opus still allocated 57,376 bytes in three allocations. These observations apply to the measured streams only. A seekable reader retained approximately 825 KiB Vorbis, 593 KiB AAC and 882 KiB Opus versus 357, 124 and 115 KiB on pipes, respectively. Do not use cumulative B/op as a working-set estimate.
+
+The repeated rewind test found that Vorbis could retain a second decoder (~357 KiB) alongside the original index. Ogg now saves a header cursor when the page permits it and preserves it through thinning. On 30 replays of each already indexed 30 s stream, post-GC heap deltas ranged from −48 to +32 bytes. This is not a test of an uninterrupted 15-minute file.
+
+A separate 10 ms paced trial during development (before the final FLAC buffer reduction and Opus prefix compaction) measured 0.47–1.20% of a single logical CPU including timer and scheduling costs. No measured deadline misses or GCs. P99 fill times in µs: WAVE 25.7, FLAC 130.1, MP3 153.8, Vorbis 95.7, AAC 101.8, Opus 172.8. This models an in-memory consumer, not audio-device latency. The default report's `read10` is **unpaced**.
+
+### Why Opus reference output matters
+
+On excerpt 11, 395 of 406 frames with a central-region error over 5 S16 units also hit full scale. We compared the same Velora PCM against two FFmpeg/libopus paths: native integer output (soft clipping) and `-request_sample_fmt flt` followed by saturated S16 conversion. The latter matches Velora's conversion policy. Excerpt 11 measured **34.87 vs 80.23 dB**, peak **3,818 vs 139**. This is a change of reference, not a decoder accuracy gain. Across [all 11 excerpts](../benchmarks/audio/results/p19/opus.csv), median SNR was 56.24 vs 83.52 dB; the aligned comparison still ranged from 75.89 to 86.07 dB and peaked at 141 units. Both measurements remain visible. Neither is a conformance test.
+
 ## P14–P16: Opus accuracy, decode speed and indexed seeks
 
 Windows/amd64, i5-14600K, Go 1.27.0, against `6a9a46b`. Five alternating pairs of `BenchmarkStream/Stereo -cpu=1 -benchtime=250ms`, median ms per entire non-seekable stream. Same 30 s synthetic inputs and two full-length external FLAC songs as P13. [Raw timings and Opus errors](../benchmarks/audio/results/p14-p16.txt).

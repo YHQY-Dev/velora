@@ -10,6 +10,22 @@ AUDIO_SOURCE=/path/to/song.flac BENCH_CLI=1 go test -v -cpu=1 -bench=Audio -benc
 
 `AUDIO_SOURCE` selects the 30–60 s interval of an external recording. Otherwise `audio_test.go` generates a stereo sine/chirp. Both runs encode in memory outside the timers. Stereo at 44.1 kHz except 48 kHz Opus; WAVE and FLAC are 16-bit, Vorbis q5, MP3 without Xing, AAC-LC ADTS and Opus at 192 kb/s. No music is distributed. The published music run uses the 50,893,686-byte FLAC from [the paired tests](../../docs/performance.md).
 
+## Resource reports
+
+Run in `benchmarks/audio` with Go 1.27 and `FFMPEG` set. The worker uses OS process counters on Linux, macOS and Windows. The parent encodes inputs and checks PCM outside the worker. Each command writes `metrics.json`, `metrics.csv` and `metrics.md` in the chosen directory.
+
+```sh
+METRICS=/tmp/velora/default LONG_PLAY=1 go test -count=1 -run '^TestMetrics$'
+METRICS=/tmp/velora/scalar go test -tags purego -count=1 -run '^TestMetrics$'
+PACE=10 METRICS=/tmp/velora/rt go test -count=1 -timeout=20m -run '^TestMetrics$'
+```
+
+- `cold_full` includes lazy initialization. `open`, `first_read`, `remaining` and `full` are warm process-wide MemStats deltas. `100seeks` totals a separate untimed pass of 100 indexed seeks with a one-frame read. For stable allocation comparisons use repeated `-benchmem` runs. `pipe_live_bytes` and `indexed_live_bytes` estimate the post-GC heap change per decoder across four retained instances sharing one input; small and even negative deltas can reflect runtime noise.
+- `peak_process_bytes` is the worker high-water mark through the throughput batch (RSS or Windows peak working set), not heap or per-instance memory. `cpu_ms` is total process user + kernel time divided by the number of decodes in a ≥350 ms batch. Windows CPU accounting is coarse. `workers{1,2,4}` measures aggregate PCM MiB/s across independent instances. CPU time and wall time are different quantities.
+- `first` times open through first nonempty read. `seek` uses a deterministic permutation of 100 positions after indexing. `read{5,10,20,50}` measures unpaced buffer fills, rounded up to whole frames. Percentiles are nearest rank; P100 is maximum. `PACE=5|10|20|50|all` additionally sleeps to absolute frame deadlines and reports missed fills, GC and percent of one logical core. `all` takes about 12 minutes. `LONG_PLAY=1` checks 30 replays and post-GC heap drift.
+- `peak_error` and SNR compare with FFmpeg. No finite SNR is reported for a perfect match. For Opus the main reference requests float output before S16 saturation; `native_s16` retains the earlier integer-path comparison. [Why the distinction matters](../../docs/performance.md#why-opus-reference-output-matters).
+- CI records default and purego reports on Linux amd64/arm64 and enforces synthetic allocation budgets and PCM checks. The existing paired benchmarks gate speed and allocation changes; scheduler-sensitive latency and process metrics are diagnostic. Peer and CLI timings remain separate because output types and process boundaries differ.
+
 ## Windows/amd64, Core i5-14600K, Go 1.27.0, FFmpeg 9.0.2
 
 Medians of three runs. `Full` includes detection, open and reading to EOF on a non-seekable memory reader with reusable output space. `First` includes open and the first nonempty read (not a fixed number of samples). `Seek50` uses an already decoded seekable input, repeatedly seeks to the midpoint and reads one stereo frame, checked against linear PCM. This is not cold random access. These P13 results predate the [bounded AAC and Ogg checkpoints](../../docs/performance.md); that version replayed from the beginning. Allocations are cumulative Go heap allocations, not peak memory.
