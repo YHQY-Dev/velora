@@ -44,6 +44,12 @@ func (b *bitReader) rice(out []int64, k int) error {
 			if used == start {
 				break
 			}
+			if start <= 0 && used > 0 {
+				if end, n := riceSpan(data, out, k, used); n > 0 {
+					used = end
+					out = out[n:]
+				}
+			}
 		}
 		n := (used + 7) >> 3
 		b.left = n*8 - used
@@ -83,6 +89,13 @@ var crcAdvance = func() (table [8][256]uint16) {
 }()
 
 func checksum(crc uint16, data []byte) uint16 {
+	if len(data) >= 256 {
+		crc, data = foldCRC(crc, data)
+	}
+	return checksumBytes(crc, data)
+}
+
+func checksumBytes(crc uint16, data []byte) uint16 {
 	for len(data) >= 8 {
 		v := crc ^ binary.BigEndian.Uint16(data)
 		crc = crcAdvance[7][v>>8] ^ crcAdvance[6][byte(v)] ^ crcAdvance[5][data[2]] ^ crcAdvance[4][data[3]] ^ crcAdvance[3][data[4]] ^ crcAdvance[2][data[5]] ^ crcAdvance[1][data[6]] ^ crcAdvance[0][data[7]]

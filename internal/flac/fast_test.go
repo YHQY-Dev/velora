@@ -7,6 +7,23 @@ import (
 	"testing"
 )
 
+func TestCRCSpans(t *testing.T) {
+	rng := rand.New(rand.NewSource(32))
+	buf := make([]byte, 33000)
+	rng.Read(buf)
+	for n := 0; n < len(buf)-16; n += 1 + n/256 {
+		data := buf[n%16:][:n]
+		v := uint16(rng.Uint32())
+		want := v
+		for _, x := range data {
+			want = want<<8 ^ crc16Table[byte(want>>8)^x]
+		}
+		if got := checksum(v, data); got != want {
+			t.Fatalf("%d: %x != %x", n, got, want)
+		}
+	}
+}
+
 func TestRiceMatchesBitReader(t *testing.T) {
 	rng := rand.New(rand.NewSource(41))
 	for k := 0; k <= 30; k++ {
