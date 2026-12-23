@@ -2,7 +2,22 @@
 
 package layer3
 
-import "golang.org/x/sys/cpu"
+import (
+	"math"
+
+	"golang.org/x/sys/cpu"
+)
+
+//go:noescape
+func stereoAVX2(x *[2][576]float64, gain float64)
+
+func midSide(x *[2][576]float64) bool {
+	if !cpu.X86.HasAVX2 {
+		return false
+	}
+	stereoAVX2(x, 1/math.Sqrt2)
+	return true
+}
 
 // FMA is a separate capability even when AVX2 is available.
 var fused = cpu.X86.HasFMA

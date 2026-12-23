@@ -33,16 +33,12 @@ next:
  RET
 
 // Go 1.20 lacks vector float64 multiply/add mnemonics. These are
-// FMUL V4..7.2D, V4..7.2D, V8..11.2D and FADD V0..3.2D, V0..3.2D, V4..7.2D.
+// FMLA V0..3.2D, V4..7.2D, V8..11.2D.
 #define MAC8 \
- WORD $0x6e68dc84; \
- WORD $0x6e69dca5; \
- WORD $0x6e6adcc6; \
- WORD $0x6e6bdce7; \
- WORD $0x4e64d400; \
- WORD $0x4e65d421; \
- WORD $0x4e66d442; \
- WORD $0x4e67d463
+ WORD $0x4e68cc80; \
+ WORD $0x4e69cca1; \
+ WORD $0x4e6accc2; \
+ WORD $0x4e6bcce3
 
 #define ZERO8 \
  VEOR V0.B16,V0.B16,V0.B16; \
@@ -128,23 +124,15 @@ rows:
  VLD1R.P 8(R1),[V8.D2]
  VLD1.P 64(R0),[V16.D2,V17.D2,V18.D2,V19.D2]
  VLD1.P 64(R0),[V20.D2,V21.D2,V22.D2,V23.D2]
- // FMUL V16..23.2D by V8.2D; FADD into V0..7.2D.
- WORD $0x6e68de10
- WORD $0x6e68de31
- WORD $0x6e68de52
- WORD $0x6e68de73
- WORD $0x6e68de94
- WORD $0x6e68deb5
- WORD $0x6e68ded6
- WORD $0x6e68def7
- WORD $0x4e70d400
- WORD $0x4e71d421
- WORD $0x4e72d442
- WORD $0x4e73d463
- WORD $0x4e74d484
- WORD $0x4e75d4a5
- WORD $0x4e76d4c6
- WORD $0x4e77d4e7
+ // FMLA V0..7.2D, V16..23.2D, V8.2D.
+ WORD $0x4e68ce00
+ WORD $0x4e68ce21
+ WORD $0x4e68ce42
+ WORD $0x4e68ce63
+ WORD $0x4e68ce84
+ WORD $0x4e68cea5
+ WORD $0x4e68cec6
+ WORD $0x4e68cee7
  SUBS $1,R5
  BNE rows
  VST1.P [V0.D2,V1.D2,V2.D2,V3.D2],64(R2)

@@ -2,6 +2,34 @@
 
 #include "textflag.h"
 
+// Joint stereo without intensity coding has a uniform scale for all lines.
+TEXT ·stereoAVX2(SB), NOSPLIT, $0-16
+ MOVQ x+0(FP),AX
+ VBROADCASTSD gain+8(FP),Y0
+ LEAQ 4608(AX),BX
+stereo:
+ VMOVUPD (AX),Y1
+ VMOVUPD 4608(AX),Y2
+ VMOVUPD 32(AX),Y3
+ VMOVUPD 4640(AX),Y4
+ VADDPD Y2,Y1,Y5
+ VSUBPD Y2,Y1,Y6
+ VADDPD Y4,Y3,Y7
+ VSUBPD Y4,Y3,Y8
+ VMULPD Y0,Y5,Y5
+ VMULPD Y0,Y6,Y6
+ VMULPD Y0,Y7,Y7
+ VMULPD Y0,Y8,Y8
+ VMOVUPD Y5,(AX)
+ VMOVUPD Y6,4608(AX)
+ VMOVUPD Y7,32(AX)
+ VMOVUPD Y8,4640(AX)
+ ADDQ $64,AX
+ CMPQ AX,BX
+ JB stereo
+ VZEROUPPER
+ RET
+
 // Rotate the eight boundary pairs, in increasing distance from the edge.
 TEXT ·aliasAVX2(SB), NOSPLIT, $0-24
  MOVQ x+0(FP),AX

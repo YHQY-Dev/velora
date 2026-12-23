@@ -145,7 +145,7 @@ func stereo(x *[2][576]float64, p part, l *bands, f *factors, mode int, lsf bool
 		return active
 	}
 	if mode&1 == 0 {
-		if mode == 2 {
+		if mode == 2 && !midSide(x) {
 			band(0, 576, 1, 0, 0, false)
 		}
 		return

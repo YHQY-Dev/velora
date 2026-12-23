@@ -3,6 +3,11 @@
 package layer3
 
 //go:noescape
+func rotateNEON(x *[576]float64, n int, m *[2][8]float64)
+
+func antiAlias(x *[576]float64, n int) { rotateNEON(x, n, &rotation) }
+
+//go:noescape
 func floatNEON(x *[2][576]float64, channels int, dst *float32)
 
 func packFloat(x *[2][576]float64, channels int, dst []float32) { floatNEON(x, channels, &dst[0]) }

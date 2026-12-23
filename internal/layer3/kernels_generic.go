@@ -2,6 +2,8 @@
 
 package layer3
 
+func antiAlias(x *[576]float64, n int) { scalarAlias(x, n) }
+
 func packFloat(x *[2][576]float64, channels int, dst []float32) { scalarFloat(x, channels, dst) }
 
 func pack(x *[2][576]float64, channels int, dst []byte) { scalarPack(x, channels, dst) }
