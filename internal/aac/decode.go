@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+
+	"github.com/YHQY-Dev/velora/internal/pcm"
 )
 
 var ErrInvalid = errors.New("velora: malformed AAC access unit")
@@ -36,12 +38,21 @@ func (d *Decoder) Decode(data, dst []byte) error {
 			if at != d.count || len(dst) < 2048*at {
 				return ErrInvalid
 			}
-			var pcm [1024]float64
+			if at == 2 {
+				for j := range d.ch {
+					c := &d.ch[j]
+					c.predict()
+					d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
+				}
+				pcm.Stereo(dst, d.ch[0].spec[:], d.ch[1].spec[:], 1, true)
+				return nil
+			}
+			var mono [1024]float64
 			for j := 0; j < at; j++ {
 				c := &d.ch[j]
 				c.predict()
-				d.filter[j].Render(&c.spec, c.seq, c.shape, &pcm)
-				for i, x := range pcm {
+				d.filter[j].Render(&c.spec, c.seq, c.shape, &mono)
+				for i, x := range mono {
 					x = math.RoundToEven(x)
 					if x > 32767 {
 						x = 32767

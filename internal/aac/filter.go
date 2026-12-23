@@ -84,6 +84,14 @@ func (f *Filter) Render(spectrum *[1024]float64, seq Sequence, shape int, out *[
 	} else {
 		f.large.Inverse(spectrum[:], w[:])
 		a, b := long.rise[f.prev], long.rise[shape]
+		if seq == OnlyLong {
+			for i := range out {
+				out[i] = f.overlap[i] + w[i]*(a[i]/1024)
+				f.overlap[i] = w[1024+i] * (b[1023-i] / 1024)
+			}
+			f.prev = shape
+			return true
+		}
 		if seq == LongStart {
 			b = short.rise[shape]
 		} else if seq == LongStop {

@@ -43,6 +43,15 @@ type codebook struct {
 
 var books [12]codebook
 
+// Spectral prefixes include the sign and escape bits when they fit.
+// A zero length defers to the tree, including for truncated packets.
+type vectorPrefix struct {
+	values [4]int8
+	length uint8
+}
+
+var vectors [11][2048]vectorPrefix
+
 func init() {
 	for i, order := range trees {
 		c := &books[i]
@@ -82,6 +91,25 @@ func init() {
 				}
 			}
 		}
+		if i == 0 {
+			continue
+		}
+		size := 2
+		if i <= 4 {
+			size = 4
+		}
+		for j := range vectors[i-1] {
+			b := bits{data: []byte{byte(j >> 3), byte(j << 5)}}
+			var dst [4]int
+			b.vectorSlow(i, dst[:size])
+			if !b.bad && b.pos <= 11 {
+				p := &vectors[i-1][j]
+				p.length = uint8(b.pos)
+				for k, v := range dst {
+					p.values[k] = int8(v)
+				}
+			}
+		}
 	}
 }
 func (b *bits) symbol(id int) int {
@@ -101,6 +129,21 @@ func (b *bits) symbol(id int) int {
 	return ^node
 }
 func (b *bits) vector(id int, dst []int) {
+	if i := b.pos >> 3; !b.bad && i+4 <= len(b.data) {
+		key := binary.BigEndian.Uint32(b.data[i:]) << (b.pos & 7) >> 21
+		p := vectors[id-1][key]
+		if p.length != 0 {
+			b.pos += int(p.length)
+			dst[0], dst[1] = int(p.values[0]), int(p.values[1])
+			if len(dst) == 4 {
+				dst[2], dst[3] = int(p.values[2]), int(p.values[3])
+			}
+			return
+		}
+	}
+	b.vectorSlow(id, dst)
+}
+func (b *bits) vectorSlow(id int, dst []int) {
 	v := b.symbol(id)
 	base := [12]int{0, 3, 3, 3, 3, 9, 9, 8, 8, 13, 13, 17}[id]
 	signed := id <= 2 || id == 5 || id == 6
