@@ -9,3 +9,9 @@ The previous audio jobs failed on both Linux architectures: the FLAC encoder use
 ## P21 — decode cost
 
 Profile the 30 s Opus stream first: unrank, rotation, mixed-radix combine and synthesis dominate the decoder samples. Optimize arithmetic and memory access before adding architecture-specific variants. Compare identical inputs against the P20 binary and require exact seek and reference tests. Review the other codecs for shared hot paths.
+
+The new mixed-radix operations apply only to CELT, not AAC or Vorbis. Carry adjacent rotations in registers, hoist pitch taps and separate the two transitions from the constant-filter region. Rejected a branch for zero coordinates in PVQ unranking: the first combined build regressed to 78.55 ms vs 76.99 ms. [Three alternating pairs](../benchmarks/audio/results/p21.txt), `-cpu=1 -benchtime=15x`, P20 → P21b median 76.58 → 73.69 ms, 115,976 bytes and 15 allocations unchanged. This is a modest result, not the tentative 55 ms target. No speed claim for other codecs.
+
+## P22 — streaming and reliability
+
+Exercise short reads, EOF delivered with data, non-seekable input, truncation, tiny output buffers and concurrent independent decoders. Compare bytes with the uninterrupted path, including at page boundaries. Recheck long-stream behavior and error propagation before adding more surface area.

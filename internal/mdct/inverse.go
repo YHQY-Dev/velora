@@ -91,6 +91,10 @@ func newBasis(n int) *basis {
 
 // CELT sizes leave factors of three and five after radix two. Rotate
 // each input once and share symmetric sums between conjugate roots.
+// Pure imaginary factors in the CELT butterflies only swap and scale
+// components. Avoid a general complex multiplication by (0 + ki).
+func imaginaryScale(x complex128, k float64) complex128 { return complex(-imag(x)*k, real(x)*k) }
+
 func (p *Plan) combine(h int) {
 	w, r := p.work, p.phase
 	for base := 0; base < len(w); base += 3 * h {
@@ -98,7 +102,7 @@ func (p *Plan) combine(h int) {
 			i := base + j
 			a, b, c := w[i], w[i+h]*r[5*j], w[i+2*h]*r[10*j]
 			sum := b + c
-			u, v := a-.5*sum, .8660254037844386i*(b-c)
+			u, v := a-.5*sum, imaginaryScale(b-c, .8660254037844386)
 			w[i], w[i+h], w[i+2*h] = a+sum, u+v, u-v
 		}
 	}
@@ -108,9 +112,9 @@ func (p *Plan) combine(h int) {
 		s, t := b+e, c+d
 		u, v := b-e, c-d
 		const c1, c2 = .30901699437494745, -.80901699437494745
-		const s1, s2 = .9510565162951535i, .5877852522924731i
+		const s1, s2 = .9510565162951535, .5877852522924731
 		x, y := a+c1*s+c2*t, a+c2*s+c1*t
-		z, q := s1*u+s2*v, s2*u-s1*v
+		z, q := imaginaryScale(u, s1)+imaginaryScale(v, s2), imaginaryScale(u, s2)-imaginaryScale(v, s1)
 		w[i], w[i+h], w[i+2*h], w[i+3*h], w[i+4*h] = a+s+t, x+z, y+q, y-q, x-z
 	}
 }

@@ -98,6 +98,23 @@ func normalize(x []float64, gain float64) {
 	}
 }
 func rotate(x []float64, stride int, c, s float64) {
+	// Adjacent rotations share exactly one result. Carry it in a register
+	// rather than reloading it from the previous iteration's store.
+	if stride == 1 && len(x) > 1 {
+		a := x[0]
+		for i := 1; i < len(x); i++ {
+			b := x[i]
+			x[i-1], a = a*c+b*s, b*c-a*s
+		}
+		x[len(x)-1] = a
+		b := x[len(x)-2]
+		for i := len(x) - 3; i >= 0; i-- {
+			a = x[i]
+			x[i+1], b = b*c-a*s, a*c+b*s
+		}
+		x[0] = b
+		return
+	}
 	for i := 0; i < len(x)-stride; i++ {
 		a, b := x[i], x[i+stride]
 		x[i], x[i+stride] = a*c+b*s, b*c-a*s
@@ -191,11 +208,11 @@ func permute(x []float64, blocks int, long, inverse bool) {
 	if blocks <= 1 {
 		return
 	}
-	var tmp [176]float64
 	if blocks == len(x) && !long {
 		return
 	}
-	copy(tmp[:], x)
+	var tmp [176]float64
+	copy(tmp[:len(x)], x)
 	n := len(x) / blocks
 	for col := 0; col < blocks; col++ {
 		k := col

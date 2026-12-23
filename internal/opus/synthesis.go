@@ -13,12 +13,14 @@ var window = func() (w [120]float64) {
 	return
 }()
 
+var pitchTaps = [3][3]float64{{.306640625, .217041015625, .129638671875}, {.4638671875, .26806640625, 0}, {.7998046875, .10009765625, 0}}
+
 func (f comb) apply(x []float64, i int) float64 {
 	if f.gain == 0 {
 		return 0
 	}
 	k := i - f.period
-	t := [3][3]float64{{.306640625, .217041015625, .129638671875}, {.4638671875, .26806640625, 0}, {.7998046875, .10009765625, 0}}[f.tap]
+	t := &pitchTaps[f.tap]
 	return f.gain * (t[0]*x[k] + t[1]*(x[k-1]+x[k+1]) + t[2]*(x[k-2]+x[k+2]))
 }
 func (s *transform) synthesize(l *layout, c int, x, y []float64) {
@@ -62,18 +64,27 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 			y[j] += memory
 		}
 	} else {
-		for j := range y {
+		// The two 120-sample crossfades precede a constant filter.
+		end := len(y)
+		if end > 240 {
+			end = 240
+		}
+		for j := range y[:end] {
 			i := 1024 + j
 			a, b := s.current, l.filter
 			if j < 120 {
 				a, b = s.prev, s.current
 			}
 			v := b.apply(data[:], i)
-			if j < 240 {
-				w := window[j%120]
-				v = w*w*v + (1-w*w)*a.apply(data[:], i)
-			}
+			w := window[j%120]
+			v = w*w*v + (1-w*w)*a.apply(data[:], i)
 			data[i] += v
+			memory = data[i] + .850006103515625*memory
+			y[j] += memory
+		}
+		for j := end; j < len(y); j++ {
+			i := 1024 + j
+			data[i] += l.filter.apply(data[:], i)
 			memory = data[i] + .850006103515625*memory
 			y[j] += memory
 		}

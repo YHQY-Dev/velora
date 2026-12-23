@@ -1,0 +1,12 @@
+p20
+BenchmarkAudio/Opus/Velora/Full         	      15	  75855520 ns/op	  115976 B/op	      15 allocs/op
+p21b
+BenchmarkAudio/Opus/Velora/Full         	      15	  73686107 ns/op	  115976 B/op	      15 allocs/op
+p21b
+BenchmarkAudio/Opus/Velora/Full         	      15	  74265760 ns/op	  115976 B/op	      15 allocs/op
+p20
+BenchmarkAudio/Opus/Velora/Full         	      15	  77011080 ns/op	  115976 B/op	      15 allocs/op
+p20
+BenchmarkAudio/Opus/Velora/Full         	      15	  76579453 ns/op	  115976 B/op	      15 allocs/op
+p21b
+BenchmarkAudio/Opus/Velora/Full         	      15	  73444147 ns/op	  115976 B/op	      15 allocs/op
