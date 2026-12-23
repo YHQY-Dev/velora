@@ -1,6 +1,39 @@
 package opus
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
+
+// Independent count by splitting off the first coordinate. Retain the
+// full rectangular grid only in tests, including saturated entries.
+var counts = func() (v [177][129]uint32) {
+	for n := range v {
+		v[n][0] = 1
+		if n == 0 {
+			continue
+		}
+		for k := 1; k <= 128; k++ {
+			value := uint64(v[n-1][k]) + uint64(v[n][k-1]) + uint64(v[n-1][k-1])
+			if value > math.MaxUint32 {
+				value = math.MaxUint32
+			}
+			v[n][k] = uint32(value)
+		}
+	}
+	return
+}()
+
+func TestShellSizes(t *testing.T) {
+	for n := 1; n < len(counts); n++ {
+		row := shells[n]
+		for k, want := range counts[n] {
+			if want != math.MaxUint32 && (k+1 >= len(row) || row[k]+row[k+1] != want) {
+				t.Fatalf("n=%d k=%d expected %d", n, k, want)
+			}
+		}
+	}
+}
 
 // Verify the direct low-dimensional formulas at every rank, including
 // the transition between positive and negative first coordinates.

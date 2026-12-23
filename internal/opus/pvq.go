@@ -2,21 +2,30 @@ package opus
 
 import "math"
 
-// Number of signed vectors with a fixed L1 norm (RFC 6716 4.3.4.2).
-// Saturate unreachable entries; legal codebooks fit in a uint32.
-var counts = func() (v [177][129]uint32) {
-	for n := range v {
-		v[n][0] = 1
-		if n == 0 {
-			continue
-		}
-		for k := 1; k <= 128; k++ {
-			a := uint64(v[n-1][k]) + uint64(v[n][k-1]) + uint64(v[n-1][k-1])
-			if a > math.MaxUint32 {
-				a = math.MaxUint32
+// For a signed L1 shell, U(n,k) is the number of tails of dimension
+// n-1 and norm < k. The nonnegative and negative first-coordinate
+// regions have sizes U(n,k+1) and U(n,k) respectively (RFC 6716 §4.3.4.2).
+// Discard unreachable prefixes beyond the 32-bit range coder limit.
+var shells = func() (rows [177][]uint32) {
+	// All 176 rows together contain 2171 reachable prefix entries.
+	storage := make([]uint32, 2171)
+	var prev [130]uint32
+	prev[0] = 1
+	limit := len(prev)
+	for n := 1; n < len(rows); n++ {
+		var next [130]uint32
+		for k := 1; k < limit; k++ {
+			v := uint64(next[k-1]) + uint64(prev[k-1]) + uint64(prev[k])
+			if v >= math.MaxUint32 {
+				limit = k
+				break
 			}
-			v[n][k] = uint32(a)
+			next[k] = uint32(v)
 		}
+		rows[n] = storage[:limit:limit]
+		copy(rows[n], next[:limit])
+		storage = storage[limit:]
+		prev = next
 	}
 	return
 }()
@@ -54,15 +63,14 @@ func unrank(x []float64, k int, idx uint32) {
 			x[j+1] = float64(tail)
 			return
 		}
-		row := &counts[n-1]
-		a := row[k]
-		p := (counts[n][k]-a)/2 + a
+		row := shells[n]
+		p := row[k+1]
 		s := 1
 		if idx >= p {
 			s = -1
 			idx -= p
 		}
-		p -= a
+		p = row[k]
 		old := k
 		// For three dimensions V(2,k)=4k. Invert the cumulative
 		// shell size instead of walking as many as 128 pulse counts.
@@ -72,7 +80,7 @@ func unrank(x []float64, k int, idx uint32) {
 		} else {
 			for p > idx && k > 0 {
 				k--
-				p -= row[k]
+				p = row[k]
 			}
 		}
 		idx -= p
@@ -157,7 +165,8 @@ func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, 
 		if q >= 8 {
 			k = (8 + (q & 7)) << ((q >> 3) - 1)
 		}
-		idx := l.r.Uniform(counts[len(x)][k])
+		row := shells[len(x)]
+		idx := l.r.Uniform(row[k] + row[k+1])
 		unrank(x, k, idx)
 		spread(x, blocks, k, l.spread)
 	}
