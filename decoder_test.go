@@ -196,12 +196,20 @@ func TestFLACCorruption(t *testing.T) {
 	}
 }
 func FuzzOpen(f *testing.F) {
+	f.Add(silentVorbis())
+	f.Add([]byte{0xff, 0xf1, 0x50, 0x80, 1, 0x1f, 0xfc, 0xe0})
+	f.Add([]byte("\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00"))
 	f.Add(constant())
 	f.Add(impulse(0))
 	f.Add(waveFile(1, 8, []byte{1, 2, 3}))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if d, err := velora.Open(bytes.NewReader(data)); err == nil {
-			_, _ = io.CopyN(io.Discard, d, 1<<16)
+			n, _ := io.CopyN(io.Discard, d, 1<<16)
+			if s, ok := d.(velora.SeekableDecoder); ok && n > 0 {
+				if s.SeekFrame(n/int64(8*d.Format().Channels)) == nil {
+					_, _ = io.CopyN(io.Discard, s, 1024)
+				}
+			}
 		}
 	})
 }

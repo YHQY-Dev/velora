@@ -158,6 +158,51 @@ func TestOpusTrimAndReplay(t *testing.T) {
 		}
 	}
 }
+func TestOpusLongStream(t *testing.T) {
+	if testing.Short() {
+		t.Skip("five-minute stream")
+	}
+	var input bytes.Buffer
+	head := append([]byte("OpusHead"), 1, 2, 0, 0, 128, 187, 0, 0, 0, 0, 0)
+	input.Write(page(0, 2, 0, head))
+	input.Write(page(1, 0, 0, append([]byte("OpusTags"), make([]byte, 8)...)))
+	const seconds = 300
+	var frames [50][]byte
+	for i := range frames {
+		frames[i] = []byte{248, 255, 254}
+	}
+	for second := 1; second <= seconds; second++ {
+		flags := byte(0)
+		if second == seconds {
+			flags = 4
+		}
+		input.Write(page(uint32(second+1), flags, uint64(second*48000), frames[:]...))
+	}
+	data := input.Bytes()
+	d, err := velora.Open(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []int64{0, seconds*48000 - 123, 119*48000 + 1, 3*48000 - 2} {
+		if err := d.(velora.SeekableDecoder).SeekFrame(target); err != nil {
+			t.Fatal(target, err)
+		}
+		n, err := io.Copy(io.Discard, d)
+		if err != nil || n != 4*(seconds*48000-target) {
+			t.Fatal(target, n, err)
+		}
+	}
+	for _, cut := range []int{1, 27, 100} {
+		d, err := velora.Open(bytes.NewReader(data[:len(data)-cut]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.Copy(io.Discard, d); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal(cut, err)
+		}
+	}
+}
+
 func TestOpusPackets(t *testing.T) {
 	head := append([]byte("OpusHead"), 1, 2, 56, 1, 128, 187, 0, 0, 0, 0, 0)
 	tags := append([]byte("OpusTags"), make([]byte, 8)...)
