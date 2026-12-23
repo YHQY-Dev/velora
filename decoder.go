@@ -109,7 +109,10 @@ type seekMP3 struct {
 }
 
 func (d *seekMP3) SeekFrame(n int64) error {
-	err := d.r.SeekFrame(n)
+	return seekLayer3(d.r, n)
+}
+func seekLayer3(r *layer3.Reader, n int64) error {
+	err := r.SeekFrame(n)
 	if err == layer3.ErrRange {
 		return ErrFrameRange
 	}

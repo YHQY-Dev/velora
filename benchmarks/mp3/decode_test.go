@@ -41,6 +41,20 @@ func BenchmarkDecode(b *testing.B) {
 				}
 			}
 		}},
+		{"Velora_F32", func() (int, error) {
+			d, e := velora.OpenMP3Float32(stream{bytes.NewReader(data)})
+			if e != nil {
+				return 0, e
+			}
+			n := 0
+			for {
+				m, e := d.Read(buf[:])
+				n += m
+				if e != nil {
+					return n, e
+				}
+			}
+		}},
 		{"gen2brain_F32", func() (int, error) {
 			d, e := gen.NewReader(stream{bytes.NewReader(data)})
 			if e != nil {

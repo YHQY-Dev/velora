@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,51 @@ import (
 
 	"github.com/YHQY-Dev/velora"
 )
+
+func checkFloat(t *testing.T, data, pcm []byte, channels int) {
+	t.Helper()
+	d, err := velora.OpenMP3Float32(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := d.(velora.SeekableFloatMP3)
+	var buf [773]float32
+	var samples []float32
+	for {
+		n, e := d.Read(buf[:])
+		samples = append(samples, buf[:n]...)
+		if e == io.EOF {
+			break
+		}
+		if n == 0 || e != nil {
+			t.Fatal(n, e)
+		}
+	}
+	if len(samples)*2 != len(pcm) || d.Channels() != channels {
+		t.Fatal("float format or length mismatch")
+	}
+	for i, v := range samples {
+		value := math.Min(32767, math.Max(-32768, float64(v)*32768))
+		want := int16(binary.LittleEndian.Uint16(pcm[2*i:]))
+		if !(math.Abs(value-float64(want)) <= .502) {
+			t.Fatalf("float sample %d: %g vs %d", i, v, want)
+		}
+	}
+	for _, at := range []int{733, 0, len(samples)/channels - 1} {
+		if err := s.SeekFrame(int64(at)); err != nil {
+			t.Fatal(err)
+		}
+		n, e := s.Read(buf[:])
+		if n == 0 || e != nil {
+			t.Fatal(n, e)
+		}
+		for k, v := range buf[:n] {
+			if v != samples[at*channels+k] {
+				t.Fatalf("float seek %d", at)
+			}
+		}
+	}
+}
 
 // Opt-in differential test. A real file (not stdout) lets the encoder
 // finalize the frame count and delay/padding fields before decoding.
@@ -53,6 +99,7 @@ func TestFFmpeg(t *testing.T) {
 							t.Fatalf("sample %d delta %d", j/2, delta)
 						}
 					}
+					checkFloat(t, data, got, d.Format().Channels)
 					s := d.(velora.SeekableDecoder)
 					stride := 2 * d.Format().Channels
 					for _, frame := range []int{len(got)/stride - 1, 0, 733, len(got) / stride / 2} {
