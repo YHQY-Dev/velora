@@ -2,4 +2,4 @@
 
 package flac
 
-func packStereo(dst []byte, left, right []int64, depth int) (int, error) { return 0, nil }
+func packStereo(dst []byte, left, right []int64, depth, layout int) (int, error) { return 0, nil }

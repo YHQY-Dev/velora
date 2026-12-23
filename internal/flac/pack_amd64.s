@@ -12,12 +12,13 @@ GLOBL mask24<>(SB), RODATA|NOPTR, $16
 
 // Bias signed samples into [0, 2^depth). Accumulate all high bits to
 // reject overflow before making any part of this frame visible to Read.
-TEXT ·packAVX2(SB), NOSPLIT, $0-41
+TEXT ·packAVX2(SB), NOSPLIT, $0-49
     MOVQ dst+0(FP), DI
     MOVQ left+8(FP), SI
     MOVQ right+16(FP), DX
     MOVQ frames+24(FP), BX
     MOVQ depth+32(FP), CX
+    MOVQ layout+40(FP), R8
     VMOVQ CX, X6
     MOVQ $1, AX
     SHLQ CX, AX
@@ -32,6 +33,26 @@ TEXT ·packAVX2(SB), NOSPLIT, $0-41
 loop:
     VMOVDQU (SI), Y0
     VMOVDQU (DX), Y1
+    CMPQ R8, $8
+    JB pack
+    JE leftSide
+    CMPQ R8, $9
+    JE rightSide
+    // Emulate arithmetic right shift by restoring the original sign bit.
+    VPSRLQ $1, Y1, Y7
+    VPSRLQ $63, Y1, Y8
+    VPSLLQ $63, Y8, Y8
+    VPOR Y8, Y7, Y7
+    VPSUBQ Y7, Y0, Y7
+    VPADDQ Y7, Y1, Y0
+    VMOVDQA Y7, Y1
+    JMP pack
+leftSide:
+    VPSUBQ Y1, Y0, Y1
+    JMP pack
+rightSide:
+    VPADDQ Y1, Y0, Y0
+pack:
     VSHUFPS $0x88, Y1, Y0, Y2
     VPADDQ Y5, Y0, Y0
     VPADDQ Y5, Y1, Y1
@@ -39,16 +60,19 @@ loop:
     VPOR Y0, Y4, Y4
     VPSHUFB Y3, Y2, Y2
     VEXTRACTI128 $1, Y2, X1
-    VMOVQ X2, (DI)
     CMPQ CX, $16
     JE narrow
-    VPEXTRD $2, X2, 8(DI)
-    VMOVQ X1, 12(DI)
-    VPEXTRD $2, X1, 20(DI)
+    // Two 12-byte lanes, no overstore at the frame boundary.
+    VPSLLDQ $12, X1, X0
+    VPOR X0, X2, X2
+    VMOVDQU X2, (DI)
+    VPSRLDQ $4, X1, X1
+    VMOVQ X1, 16(DI)
     ADDQ $24, DI
     JMP advance
 narrow:
-    VMOVQ X1, 8(DI)
+    VPUNPCKLQDQ X1, X2, X2
+    VMOVDQU X2, (DI)
     ADDQ $16, DI
 advance:
     ADDQ $32, SI
@@ -57,6 +81,6 @@ advance:
     JNZ loop
     VPSRLQ X6, Y4, Y4
     VPTEST Y4, Y4
-    SETEQ ret+40(FP)
+    SETEQ ret+48(FP)
     VZEROUPPER
     RET

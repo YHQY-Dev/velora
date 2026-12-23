@@ -151,8 +151,16 @@ func (r *Reader) next() error {
 }
 
 func (r *Reader) interleave(n, layout int) error {
+	start := 0
+	if r.Channels == 2 {
+		var err error
+		start, err = packStereo(r.pcm, r.samples[:n], r.samples[n:2*n], r.Depth, layout)
+		if err != nil {
+			return err
+		}
+	}
 	// RFC 9639 §4.2: restore the omitted low bit of mid from side parity.
-	for i := 0; layout >= 8 && i < n; i++ {
+	for i := start; layout >= 8 && i < n; i++ {
 		a, b := r.samples[i], r.samples[n+i]
 		switch layout {
 		case 8:
@@ -162,14 +170,6 @@ func (r *Reader) interleave(n, layout int) error {
 		case 10:
 			right := a - (b >> 1)
 			r.samples[i], r.samples[n+i] = right+b, right
-		}
-	}
-	start := 0
-	if r.Channels == 2 {
-		var err error
-		start, err = packStereo(r.pcm, r.samples[:n], r.samples[n:2*n], r.Depth)
-		if err != nil {
-			return err
 		}
 	}
 	pos := start * r.Channels * (r.Depth / 8)
