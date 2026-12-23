@@ -52,14 +52,21 @@ var short = makeWindow(128, 6)
 
 // Filter owns the transform scratch space and one channel's overlap history.
 type Filter struct {
+	*synthesis
+	prev    int
+	overlap [1024]float64
+}
+
+// Both channels render serially. Only prev and overlap survive a call.
+type synthesis struct {
 	large, small *mdct.Plan
-	prev         int
-	overlap      [1024]float64
 	wave         [2048]float64
 	block        [256]float64
 }
 
-func NewFilter() *Filter { return &Filter{large: mdct.New(1024), small: mdct.New(128)} }
+func NewFilter() *Filter {
+	return &Filter{synthesis: &synthesis{large: mdct.New(1024), small: mdct.New(128)}}
+}
 
 // Render accepts natural-order, dequantized spectra. For EightShort the
 // eight 128-bin spectra must already be deinterleaved from window groups.

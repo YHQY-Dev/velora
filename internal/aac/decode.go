@@ -16,8 +16,9 @@ type Decoder struct {
 	seed        uint32
 	priorSeed   uint32
 	last        []byte
+	quant       [1024]int // consumed before the next channel is parsed
 	ch          [2]channel
-	filter      [2]*Filter
+	filter      []Filter
 }
 
 func New(rate, channels int) (*Decoder, error) {
@@ -26,9 +27,10 @@ func New(rate, channels int) (*Decoder, error) {
 	}
 	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
 	// Channels render serially. Overlap is private, FFT scratch is reusable.
-	d.filter[0] = NewFilter()
+	d.filter = make([]Filter, channels)
+	d.filter[0] = *NewFilter()
 	if channels == 2 {
-		d.filter[1] = &Filter{large: d.filter[0].large, small: d.filter[0].small}
+		d.filter[1].synthesis = d.filter[0].synthesis
 	}
 	return d, nil
 }
@@ -38,7 +40,8 @@ func New(rate, channels int) (*Decoder, error) {
 func (d *Decoder) Reset() {
 	d.seed = 0x1f2e3d4c
 	d.last = nil
-	for _, f := range d.filter[:d.count] {
+	for i := range d.filter {
+		f := &d.filter[i]
 		f.prev = 0
 		f.overlap = [1024]float64{}
 	}
@@ -55,13 +58,15 @@ func (d *Decoder) Checkpoint() func() {
 	seed := d.seed
 	var prev [2]int
 	var overlap [2][1024]float64
-	for i, f := range d.filter[:d.count] {
+	for i := range d.filter {
+		f := &d.filter[i]
 		prev[i], overlap[i] = f.prev, f.overlap
 	}
 	return func() {
 		d.seed = seed
 		d.last = nil
-		for i, f := range d.filter[:d.count] {
+		for i := range d.filter {
+			f := &d.filter[i]
 			f.prev, f.overlap = prev[i], overlap[i]
 		}
 	}
@@ -93,12 +98,11 @@ func (d *Decoder) Render(data, dst []byte, floating bool) error {
 				}
 				return nil
 			}
-			var mono [1024]float64
 			for j := 0; j < at; j++ {
 				c := &d.ch[j]
 				c.predict()
-				d.filter[j].Render(&c.spec, c.seq, c.shape, &mono)
-				for i, x := range mono {
+				d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
+				for i, x := range c.spec[:] {
 					if floating {
 						binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(float32(x/32768)))
 						continue
@@ -160,11 +164,11 @@ func (d *Decoder) Render(data, dst []byte, floating bool) error {
 			}
 			for j := at; j < at+n; j++ {
 				c := &d.ch[j]
-				c.parse(&b, d.rate, common)
+				c.parse(&b, d.rate, common, &d.quant)
 				if b.bad {
 					return ErrInvalid
 				}
-				c.reconstruct(&d.seed)
+				c.reconstruct(&d.seed, &d.quant)
 			}
 			if common != nil {
 				stereo(&d.ch[0], &d.ch[1], &ms)

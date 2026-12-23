@@ -77,7 +77,6 @@ type channel struct {
 	layout
 	info    [8][52]band
 	filters [8][3]prediction
-	quant   [1024]int
 	spec    [1024]float64
 }
 
@@ -158,7 +157,7 @@ func init() {
 		powers[powerLimit+i], powers[powerLimit-i] = v, -v
 	}
 }
-func (c *channel) parse(b *bits, rate int, common *layout) {
+func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int) {
 	gain := b.read(8)
 	if common != nil {
 		c.layout = *common
@@ -202,7 +201,11 @@ func (c *channel) parse(b *bits, rate int, common *layout) {
 	if b.bad {
 		return
 	}
-	c.quant = [1024]int{}
+	// Every coded band overwrites its vectors. Only pulse positions may
+	// refer to an uncoded coefficient before reconstruction.
+	for j := 0; j < n; j++ {
+		quant[loc[j]] = 0
+	}
 	c.spec = [1024]float64{}
 	offset := 0
 	for g := 0; g < c.groups; g++ {
@@ -213,7 +216,7 @@ func (c *channel) parse(b *bits, rate int, common *layout) {
 			}
 			for w := 0; w < c.lengths[g]; w++ {
 				base := offset + w*128
-				b.vectors(id, c.quant[base+c.bands[k]:base+c.bands[k+1]])
+				b.vectors(id, quant[base+c.bands[k]:base+c.bands[k+1]])
 				if b.bad {
 					return
 				}
@@ -222,7 +225,7 @@ func (c *channel) parse(b *bits, rate int, common *layout) {
 		offset += 128 * c.lengths[g]
 	}
 	for j := 0; j < n; j++ {
-		v := &c.quant[loc[j]]
+		v := &quant[loc[j]]
 		if *v > 0 {
 			*v += amp[j]
 		} else {
@@ -234,7 +237,7 @@ func (c *channel) parse(b *bits, rate int, common *layout) {
 		}
 	}
 }
-func (c *channel) reconstruct(seed *uint32) {
+func (c *channel) reconstruct(seed *uint32, quant *[1024]int) {
 	offset := 0
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
@@ -259,7 +262,7 @@ func (c *channel) reconstruct(seed *uint32) {
 					}
 				default:
 					for i := lo; i < hi; i++ {
-						c.spec[i] = powers[powerLimit+c.quant[i]] * p.gain
+						c.spec[i] = powers[powerLimit+quant[i]] * p.gain
 					}
 				}
 			}
