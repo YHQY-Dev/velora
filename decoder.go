@@ -74,7 +74,7 @@ func Open(src io.Reader) (Decoder, error) {
 		return openFLAC(input, src)
 	default:
 		if string(magic[:3]) == "ID3" || magic[0] == 255 && magic[1]&0xe6 == 0xe2 {
-			return OpenMP3(input)
+			return openMP3(input, src)
 		}
 		return nil, ErrUnknownFormat
 	}
@@ -88,13 +88,48 @@ func readHeader(src io.Reader, p []byte) error {
 	return err
 }
 
-// OpenMP3 decodes MPEG-1 Layer III to signed 16-bit PCM, without gapless trimming.
-func OpenMP3(src io.Reader) (Decoder, error) {
+// MP3Metadata contains fields from the first Xing, Info or VBRI tag.
+type MP3Metadata = layer3.Metadata
+
+// MP3Decoder reports encoder metadata in addition to the PCM format.
+type MP3Decoder interface {
+	Decoder
+	Metadata() MP3Metadata
+}
+type mp3Stream struct {
+	pcmStream
+	info MP3Metadata
+}
+
+func (d mp3Stream) Metadata() MP3Metadata { return d.info }
+
+type seekMP3 struct {
+	mp3Stream
+	r *layer3.Reader
+}
+
+func (d *seekMP3) SeekFrame(n int64) error {
+	err := d.r.SeekFrame(n)
+	if err == layer3.ErrRange {
+		return ErrFrameRange
+	}
+	return err
+}
+
+// OpenMP3 decodes Layer III to signed 16-bit PCM. Valid gapless tags
+// trim encoder delay and padding before exposing sample positions.
+func OpenMP3(src io.Reader) (MP3Decoder, error) { return openMP3(src, src) }
+func openMP3(src, original io.Reader) (MP3Decoder, error) {
 	r, err := layer3.Open(src)
 	if err != nil {
 		return nil, err
 	}
-	return pcmStream{r, PCMFormat{SampleRate: r.Rate, Channels: r.Channels, BitsPerSample: 16}}, nil
+	d := mp3Stream{pcmStream{r, PCMFormat{SampleRate: r.Rate, Channels: r.Channels, BitsPerSample: 16}}, r.Info}
+	if s, pos := seekOrigin(original); s != nil {
+		r.EnableSeek(s, pos)
+		return &seekMP3{d, r}, nil
+	}
+	return d, nil
 }
 
 type pcmStream struct {

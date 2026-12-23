@@ -1,0 +1,78 @@
+package layer3
+
+import (
+	"io"
+	"math"
+	"sort"
+)
+
+type point struct {
+	offset, position int64
+	saved            int
+	reservoir        [511]byte
+}
+type seekIndex struct {
+	source io.ReadSeeker
+	offset int64
+	points []point
+}
+
+func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
+	base := pos - int64(r.size)
+	if base < 0 {
+		return
+	}
+	r.index = &seekIndex{source: src, offset: base, points: []point{{offset: base}}}
+}
+func (r *Reader) record() {
+	s := r.index
+	if r.position%int64(32*576*r.granules) == 0 && r.position > s.points[len(s.points)-1].position {
+		p := point{offset: s.offset, position: r.position, saved: r.saved}
+		copy(p.reservoir[:], r.storage[:r.saved])
+		s.points = append(s.points, p)
+	}
+	s.offset += int64(r.size)
+}
+
+// Reconstruct overlap-add and synthesis history by decoding two granules
+// before the requested sample. Each checkpoint carries its own reservoir.
+func (r *Reader) SeekFrame(frame int64) error {
+	if r.index == nil || frame < 0 || frame > math.MaxInt64-r.skip || r.stop > 0 && frame > r.stop-r.skip {
+		return ErrRange
+	}
+	target := frame + r.skip
+	s := r.index
+	i := sort.Search(len(s.points), func(i int) bool { return s.points[i].position > target-1152 }) - 1
+	if i < 0 {
+		i = 0
+	}
+	p := s.points[i]
+	if _, err := s.source.Seek(p.offset, io.SeekStart); err != nil {
+		return err
+	}
+	r.src = s.source
+	s.offset = p.offset
+	r.position = p.position
+	r.saved = p.saved
+	copy(r.storage[:], p.reservoir[:p.saved])
+	r.filters = [2]filter{}
+	r.size = 0
+	r.ready = nil
+	r.err = nil
+	for r.position < target {
+		if err := r.next(); err != nil {
+			r.err = err
+			if err == io.EOF {
+				return ErrRange
+			}
+			return err
+		}
+	}
+	end := r.position
+	if r.stop > 0 && end > r.stop {
+		end = r.stop
+	}
+	keep := int(end-target) * 2 * r.Channels
+	r.ready = r.ready[len(r.ready)-keep:]
+	return nil
+}

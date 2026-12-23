@@ -193,8 +193,12 @@ type part struct {
 	split                                                  [2]int
 }
 
-func parse(b *cursor, l *bands) part {
-	p := part{length: b.take(12), count: b.take(9) * 2, gain: b.take(8) - 210, compress: b.take(4)}
+func parse(b *cursor, l *bands, lsf bool) part {
+	width := 4
+	if lsf {
+		width = 9
+	}
+	p := part{length: b.take(12), count: b.take(9) * 2, gain: b.take(8) - 210, compress: b.take(width)}
 	if p.count > 576 {
 		b.bad = true
 	}
@@ -209,7 +213,10 @@ func parse(b *cursor, l *bands) part {
 		for i := range p.sub {
 			p.sub[i] = b.take(3)
 		}
-		p.split = [2]int{36, 576}
+		p.split = [2]int{l.short[3] * 3, 576}
+		if p.block != 2 {
+			p.split[0] = l.long[8]
+		}
 	} else {
 		for i := range p.book {
 			p.book[i] = b.take(5)
@@ -221,7 +228,9 @@ func parse(b *cursor, l *bands) part {
 		}
 		p.split = [2]int{l.long[a], l.long[c]}
 	}
-	p.pre = b.take(1)
+	if !lsf {
+		p.pre = b.take(1)
+	}
 	p.scale = 2 << b.take(1)
 	p.quad = b.take(1)
 	return p
@@ -233,7 +242,7 @@ func (p *part) unpack(b *cursor, x *[576]float64) bool {
 		if r < 2 && p.split[r] < end {
 			end = p.split[r]
 		}
-		if t == 0 {
+		if t == 0 || i >= end {
 			i = end
 			continue
 		}
@@ -276,43 +285,22 @@ func (p *part) unpack(b *cursor, x *[576]float64) bool {
 var widths = [16][2]int{{0, 0}, {0, 1}, {0, 2}, {0, 3}, {3, 0}, {1, 1}, {1, 2}, {1, 3}, {2, 1}, {2, 2}, {2, 3}, {3, 1}, {3, 2}, {3, 3}, {4, 2}, {4, 3}}
 var pre = [22]int{11: 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0}
 
-func (p *part) decode(b *cursor, l *bands, reuse int, sf *[22]int, out *[576]float64) bool {
-	w := widths[p.compress]
-	long, start := 22, 13
-	if p.block == 2 {
-		long, start = 0, 0
-		if p.mixed {
-			long, start = 8, 3
-		}
-	}
-	var short [13][3]int
-	group := 0
-	for i := 0; i < long && i < 21; i++ {
-		if i == 6 || i == 11 || i == 16 {
-			group++
-		}
-		if p.block == 2 || reuse&(8>>group) == 0 {
-			sf[i] = b.take(w[group/2])
-		}
-	}
-	for i := start; i < 12; i++ {
-		for j := range short[i] {
-			short[i][j] = b.take(w[i/6])
-		}
-	}
+func (p *part) decode(b *cursor, l *bands, reuse int, sf *factors, out *[576]float64, lsf, intensity bool) bool {
+	long, start := p.shape(lsf)
+	sf.read(b, p, reuse, lsf, intensity)
 	var x [576]float64
 	if !p.unpack(b, &x) {
 		return false
 	}
 	for i := 0; i < long; i++ {
-		gain := math.Exp2(float64(p.gain-p.scale*(sf[i]+p.pre*pre[i])) / 4)
+		gain := math.Exp2(float64(p.gain-p.scale*(sf.long[i]+p.pre*pre[i])) / 4)
 		for j := l.long[i]; j < l.long[i+1]; j++ {
 			out[j] = gain * x[j]
 		}
 	}
 	for i := start; i < 13; i++ {
 		k := 3 * l.short[i]
-		for c, s := range short[i] {
+		for c, s := range sf.short[i] {
 			gain := math.Exp2(float64(p.gain-8*p.sub[c]-p.scale*s) / 4)
 			for j := l.short[i]; j < l.short[i+1]; j++ {
 				out[j*3+c] = x[k] * gain

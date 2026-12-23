@@ -3,34 +3,50 @@ package layer3
 import (
 	"errors"
 	"io"
-	"math"
 )
 
 var ErrInvalid = errors.New("velora: invalid MP3 frame")
 var ErrUnsupported = errors.New("velora: unsupported MP3 feature")
+var ErrRange = errors.New("velora: MP3 sample frame out of range")
 
 type Reader struct {
-	src               io.Reader
-	Rate, Channels    int
-	index, mode, size int
-	crc               bool
-	storage           [511 + 1441]byte
-	saved             int
-	filters           [2]filter
-	pcm               [4608]byte
-	ready             []byte
-	err               error
+	src                        io.Reader
+	Rate, Channels             int
+	table                      *bands
+	mode, size, side, granules int
+	header                     [10]byte
+	packet                     [1441]byte
+	storage                    [511 + 1441]byte
+	saved                      int
+	filters                    [2]filter
+	pcm                        [4608]byte
+	ready                      []byte
+	err                        error
+	Info                       Metadata
+	skip, stop, position       int64
+	index                      *seekIndex
 }
 
 func Open(src io.Reader) (*Reader, error) {
 	r := &Reader{src: src}
-	if err := r.header(true); err != nil {
+	if err := r.load(true); err != nil {
 		return nil, err
+	}
+	if r.metadata() {
+		r.size = 0
 	}
 	return r, nil
 }
-func (r *Reader) header(first bool) error {
-	var h [10]byte
+func full(src io.Reader, p []byte) error {
+	_, err := io.ReadFull(src, p)
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+func (r *Reader) load(first bool) error {
+	h := r.header[:]
 	if _, err := io.ReadFull(r.src, h[:4]); err != nil {
 		if first && err == io.EOF {
 			return io.ErrUnexpectedEOF
@@ -62,7 +78,7 @@ func (r *Reader) header(first bool) error {
 		}
 	}
 	if !first && string(h[:3]) == "TAG" {
-		if err := full(r.src, make([]byte, 124)); err != nil {
+		if err := full(r.src, r.packet[:124]); err != nil {
 			return err
 		}
 		return io.EOF
@@ -70,13 +86,13 @@ func (r *Reader) header(first bool) error {
 	if h[0] != 255 || h[1]&0xe0 != 0xe0 {
 		return ErrInvalid
 	}
-	if h[1]&30 != 26 {
+	version := h[1] >> 3 & 3
+	if version == 1 || h[1]&6 != 2 {
 		return ErrUnsupported
 	}
-	r.crc = h[1]&1 == 0
-	rate := int(h[2] >> 2 & 3)
+	i := int(h[2] >> 2 & 3)
 	br := h[2] >> 4
-	if rate == 3 || br == 15 {
+	if i == 3 || br == 15 {
 		return ErrInvalid
 	}
 	if br == 0 {
@@ -86,113 +102,153 @@ func (r *Reader) header(first bool) error {
 	if h[3]>>6 == 3 {
 		channels = 1
 	}
-	if !first && (r.index != rate || r.Channels != channels) {
+	rate := [3]int{44100, 48000, 32000}[i]
+	granules := 2
+	side := 32
+	if channels == 1 {
+		side = 17
+	}
+	table := &layout[i]
+	kbps := [15]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320}[br]
+	if version != 3 {
+		granules = 1
+		rate /= 2
+		side = 17
+		if channels == 1 {
+			side = 9
+		}
+		kbps = [15]int{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}[br]
+		table = &lowBands[i]
+		if version == 0 {
+			rate /= 2
+			table = &lowBands[2]
+			if rate == 8000 {
+				table = &lowBands[3]
+			}
+		}
+	}
+	if !first && (r.Rate != rate || r.Channels != channels) {
 		return ErrUnsupported
 	}
-	r.index = rate
-	r.Rate = [3]int{44100, 48000, 32000}[rate]
-	r.Channels = channels
+	r.Rate, r.Channels, r.granules, r.table = rate, channels, granules, table
 	r.mode = 0
 	if h[3]>>6 == 1 {
 		r.mode = int(h[3] >> 4 & 3)
-		if r.mode&1 != 0 {
-			return ErrUnsupported
-		}
 	}
-	r.size = 144000*[15]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320}[br]/r.Rate + int(h[2]>>1&1) - 4
+	if h[1]&1 == 0 {
+		side += 2
+	}
+	r.side = side
+	size := 72000*granules*kbps/rate + int(h[2]>>1&1)
+	if size < 4+side || size > len(r.packet) {
+		return ErrInvalid
+	}
+	if err := full(r.src, r.packet[:size-4]); err != nil {
+		return err
+	}
+	r.size = size
 	return nil
-}
-func full(src io.Reader, p []byte) error {
-	_, err := io.ReadFull(src, p)
-	if err == io.EOF {
-		return io.ErrUnexpectedEOF
-	}
-	return err
 }
 func (r *Reader) Read(dst []byte) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
 	}
+	for len(r.ready) == 0 && r.err == nil {
+		r.err = r.next()
+	}
 	if r.err != nil {
 		return 0, r.err
-	}
-	if len(r.ready) == 0 {
-		if r.size == 0 {
-			r.err = r.header(false)
-		}
-		if r.err == nil {
-			r.err = r.frame()
-		}
-		if r.err != nil {
-			return 0, r.err
-		}
-		r.size = 0
 	}
 	n := copy(dst, r.ready)
 	r.ready = r.ready[n:]
 	return n, nil
 }
-func (r *Reader) frame() error {
-	side := 17
-	if r.Channels == 2 {
-		side = 32
+func (r *Reader) next() error {
+	if r.stop > 0 && r.position >= r.stop {
+		return io.EOF
 	}
-	if r.crc {
-		side += 2
+	if r.size == 0 {
+		if err := r.load(false); err != nil {
+			if err == io.EOF && r.stop > r.position {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
 	}
-	var info [34]byte
-	if err := full(r.src, info[:side]); err != nil {
+	if err := r.frame(); err != nil {
 		return err
 	}
-	b := cursor{data: info[:side], end: side * 8}
-	if r.crc {
+	n := int64(576 * r.granules)
+	lo, hi := int64(0), n
+	if r.position < r.skip {
+		lo = r.skip - r.position
+		if lo > n {
+			lo = n
+		}
+	}
+	if r.stop > 0 && r.position+n > r.stop {
+		hi = r.stop - r.position
+	}
+	stride := int64(2 * r.Channels)
+	r.ready = r.pcm[lo*stride : hi*stride]
+	r.position += n
+	r.size = 0
+	return nil
+}
+func (r *Reader) frame() error {
+	lsf := r.granules == 1
+	b := cursor{data: r.packet[:r.side], end: r.side * 8}
+	if r.header[1]&1 == 0 {
 		b.take(16)
 	}
-	back := b.take(9)
+	var back int
+	var reuse [2]int
+	if lsf {
+		back = b.take(8)
+		b.take(r.Channels)
+	} else {
+		back = b.take(9)
+		b.take(7 - 2*r.Channels)
+		for c := 0; c < r.Channels; c++ {
+			reuse[c] = b.take(4)
+		}
+	}
 	if back > r.saved {
 		return ErrInvalid
 	}
-	b.take(7 - 2*r.Channels)
-	var reuse [2]int
-	for c := 0; c < r.Channels; c++ {
-		reuse[c] = b.take(4)
-	}
-	l := &layout[r.index]
 	var parts [2][2]part
-	for g := range parts {
+	for g := 0; g < r.granules; g++ {
 		for c := 0; c < r.Channels; c++ {
-			parts[g][c] = parse(&b, l)
+			parts[g][c] = parse(&b, r.table, lsf)
 		}
 	}
 	if b.bad {
 		return ErrInvalid
 	}
-	n := r.saved + r.size - side
-	if err := full(r.src, r.storage[r.saved:n]); err != nil {
-		return err
+	// Capture the reservoir before appending this frame's main data.
+	if r.index != nil {
+		r.record()
 	}
+	n := r.saved + copy(r.storage[r.saved:], r.packet[r.side:r.size-4])
 	main := r.storage[r.saved-back : n]
 	pos := 0
-	var sf [2][22]int
-	for g := range parts {
+	var sf [2]factors
+	for g := 0; g < r.granules; g++ {
 		var x [2][576]float64
 		for c := 0; c < r.Channels; c++ {
-			p := parts[g][c]
+			p := &parts[g][c]
 			end := pos + p.length
 			if end > 8*len(main) {
 				return ErrInvalid
 			}
 			bits := cursor{data: main, pos: pos, end: end}
-			if !p.decode(&bits, l, g*reuse[c], &sf[c], &x[c]) {
+			if !p.decode(&bits, r.table, g*reuse[c], &sf[c], &x[c], lsf, c == 1 && r.mode&1 != 0) {
 				return ErrInvalid
 			}
 			pos = end
 		}
-		if r.mode == 2 {
-			for i, m := range x[0] {
-				s := x[1][i]
-				x[0][i], x[1][i] = (m+s)/math.Sqrt2, (m-s)/math.Sqrt2
-			}
+		if r.mode != 0 {
+			stereo(&x, parts[g][1], r.table, &sf[1], r.mode, lsf)
 		}
 		for c := 0; c < r.Channels; c++ {
 			r.filters[c].render(parts[g][c], &x[c], r.pcm[2*(g*576*r.Channels+c):], 2*r.Channels)
@@ -203,6 +259,5 @@ func (r *Reader) frame() error {
 		r.saved = 511
 		copy(r.storage[:511], r.storage[n-511:n])
 	}
-	r.ready = r.pcm[:2304*r.Channels]
 	return nil
 }

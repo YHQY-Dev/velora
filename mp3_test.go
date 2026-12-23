@@ -88,7 +88,7 @@ func TestMP3Errors(t *testing.T) {
 	for _, tc := range []struct {
 		data []byte
 		want error
-	}{{bad, velora.ErrInvalidMP3}, {impulse(0)[:416], io.ErrUnexpectedEOF}, {[]byte{255, 243, 144, 192}, velora.ErrUnsupportedMP3}, {[]byte{255, 251, 144, 80}, velora.ErrUnsupportedMP3}} {
+	}{{bad, velora.ErrInvalidMP3}, {impulse(0)[:416], io.ErrUnexpectedEOF}, {[]byte{255, 235, 144, 192}, velora.ErrUnsupportedMP3}, {[]byte{255, 251, 0, 80}, velora.ErrUnsupportedMP3}} {
 		d, err := velora.OpenMP3(bytes.NewReader(tc.data))
 		if err == nil {
 			var n int64
