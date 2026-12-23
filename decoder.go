@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	ErrFrameRange      = flac.ErrFrameRange
 	ErrUnknownFormat   = errors.New("velora: unknown audio signature")
 	ErrInvalidFLAC     = flac.ErrInvalid
 	ErrUnsupportedFLAC = flac.ErrUnsupported
@@ -28,6 +29,34 @@ type Decoder interface {
 	Format() PCMFormat
 }
 
+// SeekableDecoder can reposition to an absolute zero-based PCM sample frame.
+// A sample frame contains one sample per channel. Seeking to the end is valid.
+type SeekableDecoder interface {
+	Decoder
+	SeekFrame(frame int64) error
+}
+
+type positioned struct {
+	Decoder
+	seek func(int64) error
+}
+
+func (d *positioned) SeekFrame(frame int64) error { return d.seek(frame) }
+
+// Preserve seek capability across signature replay. Query the position only
+// after the container header, before any buffered reads of audio data.
+func seekOrigin(src io.Reader) (io.ReadSeeker, int64) {
+	s, ok := src.(io.ReadSeeker)
+	if !ok {
+		return nil, 0
+	}
+	pos, err := s.Seek(0, io.SeekCurrent)
+	if err != nil || pos < 0 {
+		return nil, 0
+	}
+	return s, pos
+}
+
 // Open detects native FLAC or RIFF/WAVE without requiring a seekable source.
 func Open(src io.Reader) (Decoder, error) {
 	var magic [4]byte
@@ -37,13 +66,9 @@ func Open(src io.Reader) (Decoder, error) {
 	input := io.MultiReader(bytes.NewReader(magic[:]), src)
 	switch string(magic[:]) {
 	case "RIFF":
-		d, err := OpenWAVE(input)
-		if err != nil {
-			return nil, err
-		}
-		return d, nil
+		return openWAVE(input, src)
 	case "fLaC":
-		return OpenFLAC(input)
+		return openFLAC(input, src)
 	default:
 		return nil, ErrUnknownFormat
 	}
@@ -57,18 +82,28 @@ func readHeader(src io.Reader, p []byte) error {
 	return err
 }
 
-type flacStream struct{ *flac.Reader }
-
-func (s flacStream) Format() PCMFormat {
-	return PCMFormat{SampleRate: s.Rate, Channels: s.Channels, BitsPerSample: s.Depth}
+type pcmStream struct {
+	io.Reader
+	format PCMFormat
 }
+
+func (s pcmStream) Format() PCMFormat { return s.format }
 
 // OpenFLAC opens a native, fixed-format FLAC stream. Each frame is checked
 // before any of its samples are returned.
 func OpenFLAC(src io.Reader) (Decoder, error) {
+	return openFLAC(src, src)
+}
+
+func openFLAC(src, original io.Reader) (Decoder, error) {
 	r, err := flac.Open(src)
 	if err != nil {
 		return nil, err
 	}
-	return flacStream{r}, nil
+	d := pcmStream{r, PCMFormat{SampleRate: r.Rate, Channels: r.Channels, BitsPerSample: r.Depth}}
+	if s, pos := seekOrigin(original); s != nil {
+		r.EnableSeek(s, pos)
+		return &positioned{Decoder: d, seek: r.SeekFrame}, nil
+	}
+	return d, nil
 }

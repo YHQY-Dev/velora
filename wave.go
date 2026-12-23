@@ -11,17 +11,17 @@ var (
 	ErrUnsupportedWAVE = errors.New("velora: unsupported WAVE encoding")
 )
 
-// WAVEReader streams the first data chunk without reading its padding or
+// waveReader streams the first data chunk without reading its padding or
 // trailing metadata. The caller owns the underlying reader.
-type WAVEReader struct {
+type waveReader struct {
 	format PCMFormat
 	data   io.LimitedReader
 }
 
-func (r *WAVEReader) Format() PCMFormat { return r.format }
+func (r *waveReader) Format() PCMFormat { return r.format }
 
 // Read returns raw PCM bytes. A short source ends with io.ErrUnexpectedEOF.
-func (r *WAVEReader) Read(p []byte) (int, error) {
+func (r *waveReader) Read(p []byte) (int, error) {
 	n, err := r.data.Read(p)
 	if err == io.EOF && r.data.N > 0 {
 		err = io.ErrUnexpectedEOF
@@ -30,8 +30,10 @@ func (r *WAVEReader) Read(p []byte) (int, error) {
 }
 
 // OpenWAVE accepts RIFF/WAVE streams with 8, 16, 24 or 32-bit integer PCM.
-// It does not seek, resample or mix channels.
-func OpenWAVE(src io.Reader) (*WAVEReader, error) {
+// The returned decoder implements SeekableDecoder for seekable sources.
+func OpenWAVE(src io.Reader) (Decoder, error) { return openWAVE(src, src) }
+
+func openWAVE(src, original io.Reader) (Decoder, error) {
 	var header [12]byte
 	if err := readHeader(src, header[:]); err != nil {
 		return nil, err
@@ -72,7 +74,22 @@ func OpenWAVE(src io.Reader) (*WAVEReader, error) {
 			if format.Channels == 0 || size%int64(format.Channels*format.BitsPerSample/8) != 0 {
 				return nil, ErrInvalidWAVE
 			}
-			return &WAVEReader{format: format, data: io.LimitedReader{R: src, N: size}}, nil
+			r := &waveReader{format: format, data: io.LimitedReader{R: src, N: size}}
+			s, base := seekOrigin(original)
+			if s == nil {
+				return r, nil
+			}
+			width := int64(format.Channels * format.BitsPerSample / 8)
+			return &positioned{Decoder: r, seek: func(frame int64) error {
+				if frame < 0 || frame > size/width || base+frame*width < base {
+					return ErrFrameRange
+				}
+				if _, err := s.Seek(base+frame*width, io.SeekStart); err != nil {
+					return err
+				}
+				r.data = io.LimitedReader{R: s, N: size - frame*width}
+				return nil
+			}}, nil
 		}
 		if padded > 0 {
 			if _, err := io.CopyN(io.Discard, src, padded); err != nil {

@@ -23,6 +23,8 @@ type Reader struct {
 	pcm                    []byte
 	pending                []byte
 	terminal               error
+	Digest                 [16]byte
+	index                  *seekIndex
 }
 
 func truncated(err error) error {
@@ -51,6 +53,7 @@ func Open(src io.Reader) (*Reader, error) {
 		minBlock: int(binary.BigEndian.Uint16(h[8:])),
 		maxBlock: int(binary.BigEndian.Uint16(h[10:])),
 	}
+	copy(r.Digest[:], h[26:42])
 	if r.minBlock < 16 || r.maxBlock < r.minBlock || r.Depth < 4 {
 		return nil, ErrInvalid
 	}
@@ -136,6 +139,9 @@ func (r *Reader) next() error {
 	}
 	if err := r.interleave(n, layout); err != nil {
 		return err
+	}
+	if r.index != nil {
+		r.index.record(r.frames, r.decoded, b.consumed)
 	}
 	r.decoded += uint64(n)
 	r.frames++
