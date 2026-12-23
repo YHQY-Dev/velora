@@ -197,6 +197,7 @@ func TestFLACCorruption(t *testing.T) {
 }
 func FuzzOpen(f *testing.F) {
 	f.Add(tinyAPE())
+	f.Add(silentWV())
 	f.Add(silentVorbis())
 	f.Add(aiffFile(24, "NONE", []byte{1, 2, 3, 4, 5, 6}))
 	f.Add([]byte{0xff, 0xf1, 0x50, 0x80, 1, 0x1f, 0xfc, 0xe0})

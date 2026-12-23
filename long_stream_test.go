@@ -17,10 +17,14 @@ func TestLongStream(t *testing.T) {
 	if os.Getenv("LONG_STREAM") != "1" || ff == "" {
 		t.Skip("set LONG_STREAM=1 and FFMPEG")
 	}
-	for _, tc := range []struct{ name, codec, format string }{{"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}} {
+	for _, tc := range []struct{ name, codec, format string }{{"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := t.TempDir() + "/long." + tc.format
-			cmd := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(t*t*130+400*t)|0.25*sin(1043*t):s=48000:d=900", "-c:a", tc.codec, "-f", tc.format, path)
+			args := []string{"-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(t*t*130+400*t)|0.25*sin(1043*t):s=48000:d=900", "-c:a", tc.codec}
+			if tc.codec == "wavpack" {
+				args = append(args, "-sample_fmt", "s32p")
+			}
+			cmd := exec.Command(ff, append(args, "-f", tc.format, path)...)
 			if out, e := cmd.CombinedOutput(); e != nil {
 				t.Fatal(e, string(out))
 			}
