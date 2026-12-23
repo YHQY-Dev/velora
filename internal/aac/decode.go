@@ -18,6 +18,7 @@ type Decoder struct {
 	last        []byte
 	quant       [1024]int // consumed before the next channel is parsed
 	ch          [2]channel
+	work        synthesis
 	filter      []Filter
 }
 
@@ -28,9 +29,9 @@ func New(rate, channels int) (*Decoder, error) {
 	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
 	// Channels render serially. Overlap is private, FFT scratch is reusable.
 	d.filter = make([]Filter, channels)
-	d.filter[0].synthesis = newSynthesis()
-	if channels == 2 {
-		d.filter[1].synthesis = d.filter[0].synthesis
+	d.work.init()
+	for i := range d.filter {
+		d.filter[i].synthesis = &d.work
 	}
 	return d, nil
 }

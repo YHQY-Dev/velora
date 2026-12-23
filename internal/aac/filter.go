@@ -64,8 +64,8 @@ type synthesis struct {
 	block        [256]float64
 }
 
-func newSynthesis() *synthesis {
-	return &synthesis{large: mdct.New(1024), small: mdct.New(128)}
+func (s *synthesis) init() {
+	s.large, s.small = mdct.New(1024), mdct.New(128)
 }
 
 // Render accepts natural-order, dequantized spectra. For EightShort the
