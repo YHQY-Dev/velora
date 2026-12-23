@@ -3,12 +3,12 @@ package ogg
 
 import (
 	"encoding/binary"
-	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"io"
 )
 
-var ErrInvalid = errors.New("velora: invalid Ogg stream")
-var ErrUnsupported = errors.New("velora: unsupported Ogg stream")
+var ErrInvalid = fault.Invalid("velora: invalid Ogg stream")
+var ErrUnsupported = fault.Feature("velora: unsupported Ogg stream")
 
 // Granule is -1 unless this is the final complete packet in its page.
 // Data remains valid until the next call to Next.

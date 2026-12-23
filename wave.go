@@ -2,19 +2,20 @@ package velora
 
 import (
 	"encoding/binary"
-	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"io"
 	"math/bits"
 )
 
 var (
-	ErrInvalidWAVE     = errors.New("velora: invalid WAVE structure")
-	ErrUnsupportedWAVE = errors.New("velora: unsupported WAVE encoding")
+	ErrInvalidWAVE     = fault.Invalid("velora: invalid WAVE structure")
+	ErrUnsupportedWAVE = fault.Feature("velora: unsupported WAVE encoding")
 )
 
 // waveReader streams the first data chunk without reading its padding or
 // trailing metadata. The caller owns the underlying reader.
 type waveReader struct {
+	frames int64
 	format PCMFormat
 	data   io.LimitedReader
 }
@@ -95,6 +96,7 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 			}
 			r.format = format
 			r.data = io.LimitedReader{R: src, N: size}
+			r.frames = size / int64(format.Channels*format.BitsPerSample/8)
 			s, base := seekOrigin(original)
 			if s == nil {
 				return r, nil

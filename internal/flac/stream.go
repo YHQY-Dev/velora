@@ -4,13 +4,13 @@ package flac
 import (
 	"bufio"
 	"encoding/binary"
-	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"io"
 )
 
 var (
-	ErrInvalid     = errors.New("velora: invalid FLAC stream")
-	ErrUnsupported = errors.New("velora: unsupported FLAC format")
+	ErrInvalid     = fault.Invalid("velora: invalid FLAC stream")
+	ErrUnsupported = fault.Feature("velora: unsupported FLAC format")
 )
 
 type Reader struct {

@@ -2,14 +2,14 @@ package aac
 
 import (
 	"encoding/binary"
-	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"math"
 
 	"github.com/YHQY-Dev/velora/internal/pcm"
 )
 
-var ErrInvalid = errors.New("velora: malformed AAC access unit")
-var ErrUnsupported = errors.New("velora: unsupported AAC configuration")
+var ErrInvalid = fault.Invalid("velora: malformed AAC access unit")
+var ErrUnsupported = fault.Feature("velora: unsupported AAC configuration")
 
 type Decoder struct {
 	rate, count int

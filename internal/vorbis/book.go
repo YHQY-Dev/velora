@@ -2,13 +2,13 @@
 package vorbis
 
 import (
-	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"math"
 	"math/bits"
 )
 
-var ErrInvalid = errors.New("velora: invalid Vorbis stream")
-var ErrUnsupported = errors.New("velora: unsupported Vorbis feature")
+var ErrInvalid = fault.Invalid("velora: invalid Vorbis stream")
+var ErrUnsupported = fault.Feature("velora: unsupported Vorbis feature")
 
 type cursor struct {
 	data []byte

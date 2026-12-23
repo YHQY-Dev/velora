@@ -2,11 +2,12 @@ package layer3
 
 import (
 	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"io"
 )
 
-var ErrInvalid = errors.New("velora: invalid MP3 frame")
-var ErrUnsupported = errors.New("velora: unsupported MP3 feature")
+var ErrInvalid = fault.Invalid("velora: invalid MP3 frame")
+var ErrUnsupported = fault.Feature("velora: unsupported MP3 feature")
 var ErrRange = errors.New("velora: MP3 sample frame out of range")
 
 type Reader struct {

@@ -8,6 +8,13 @@ import (
 
 var ErrFrameRange = errors.New("velora: sample frame out of range")
 
+func (r *Reader) TotalFrames() int64 {
+	if r.total == 0 {
+		return -1
+	}
+	return int64(r.total)
+}
+
 type checkpoint struct {
 	offset        int64
 	frame, sample uint64

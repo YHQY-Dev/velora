@@ -4,14 +4,14 @@ package packets
 
 import (
 	"encoding/binary"
-	"errors"
+	"github.com/YHQY-Dev/velora/internal/fault"
 	"io"
 
 	"github.com/YHQY-Dev/velora/internal/ogg"
 )
 
-var ErrInvalid = errors.New("velora: invalid compressed packet stream")
-var ErrUnsupported = errors.New("velora: unsupported compressed packet stream")
+var ErrInvalid = fault.Invalid("velora: invalid compressed packet stream")
+var ErrUnsupported = fault.Feature("velora: unsupported compressed packet stream")
 
 // Opus reads mapping family 0. PreSkip and all positions are at 48 kHz.
 type Opus struct {

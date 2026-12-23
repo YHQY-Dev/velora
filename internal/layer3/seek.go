@@ -11,6 +11,14 @@ type point struct {
 	saved            int
 	reservoir        [511]byte
 }
+
+func (r *Reader) TotalFrames() int64 {
+	if r.stop <= 0 {
+		return -1
+	}
+	return r.stop - r.skip
+}
+
 type seekIndex struct {
 	source io.ReadSeeker
 	offset int64

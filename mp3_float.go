@@ -9,6 +9,7 @@ import (
 // overshoots are preserved. Frame positions count samples per channel.
 type FloatMP3 interface {
 	Read([]float32) (int, error)
+	Info() StreamInfo
 	SampleRate() int
 	Channels() int
 	Metadata() MP3Metadata

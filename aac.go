@@ -44,6 +44,7 @@ func OpenM4A(src io.ReaderAt, size int64) (Decoder, error) {
 }
 
 type aacStream struct {
+	container  Container
 	source     *packets.AAC
 	codec      *aac.Decoder
 	buf        [4096]byte
@@ -70,14 +71,17 @@ func (d *aacStream) init(p *packets.AAC) error {
 		p = d.source
 		c.Reset()
 	}
-	*d = aacStream{source: p, codec: c, skip: p.Priming, left: p.Frames}
+	*d = aacStream{container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames}
 	if d.left == 0 {
 		d.left = -1
 	}
 	return nil
 }
 func openAAC(p *packets.AAC, reset func() (*packets.AAC, error), s io.Seeker) (Decoder, error) {
-	d := new(aacStream)
+	d := &aacStream{container: ContainerADTS}
+	if reset != nil && s == nil {
+		d.container = ContainerM4A
+	}
 	if err := d.init(p); err != nil {
 		return nil, err
 	}

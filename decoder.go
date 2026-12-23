@@ -29,6 +29,7 @@ type PCMFormat struct {
 type Decoder interface {
 	io.Reader
 	Format() PCMFormat
+	Info() StreamInfo
 }
 
 // SeekableDecoder can reposition to an absolute zero-based PCM sample frame.
