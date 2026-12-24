@@ -8,14 +8,29 @@ type bitStream struct {
 	n     uint
 }
 
+// Only refill below 27 bits (the maximum Rice parameter), so a full
+// little-endian word fits without dropping any unread bits.
+func (r *bitStream) fill() bool {
+	if len(r.p) >= 4 {
+		r.value |= uint64(le.Uint32(r.p)) << r.n
+		r.p = r.p[4:]
+		r.n += 32
+		return true
+	}
+	if len(r.p) == 0 {
+		return false
+	}
+	r.value |= uint64(r.p[0]) << r.n
+	r.p = r.p[1:]
+	r.n += 8
+	return true
+}
+
 func (r *bitStream) take(n uint) (uint32, bool) {
 	for r.n < n {
-		if len(r.p) == 0 {
+		if !r.fill() {
 			return 0, false
 		}
-		r.value |= uint64(r.p[0]) << r.n
-		r.p = r.p[1:]
-		r.n += 8
 	}
 	v := uint32(r.value & ((1 << n) - 1))
 	r.value >>= n
@@ -25,13 +40,8 @@ func (r *bitStream) take(n uint) (uint32, bool) {
 func (r *bitStream) unary() (uint64, bool) {
 	var q uint64
 	for {
-		if r.n == 0 {
-			if len(r.p) == 0 {
-				return 0, false
-			}
-			r.value = uint64(r.p[0])
-			r.p = r.p[1:]
-			r.n = 8
+		if r.n == 0 && !r.fill() {
+			return 0, false
 		}
 		count := uint(bits.TrailingZeros64(^r.value))
 		q += uint64(count)
@@ -40,7 +50,7 @@ func (r *bitStream) unary() (uint64, bool) {
 			r.n -= count + 1
 			return q, true
 		}
-		r.n = 0
+		r.value, r.n = 0, 0
 	}
 }
 
@@ -88,10 +98,7 @@ func (c *channel) residual(r *bitStream) (int32, bool) {
 		return 0, false
 	}
 	c.rice[0].update(uint32(v))
-	if v&1 != 0 {
-		return int32((v + 1) / 2), true
-	}
-	return -int32(v / 2), true
+	return -int32(v>>1 ^ -(v & 1)), true
 }
 
 // The adaptive filter uses wrapping 32-bit arithmetic. Its last four taps
@@ -103,12 +110,9 @@ func (c *channel) predict(v int32, w int) int32 {
 	}
 	sum := int32(1 << (shift - 1))
 	d, h := &c.step, &c.history
+	direction := c.err>>31 | int32(uint32(-c.err)>>31)
 	for i := range c.weights {
-		if c.err < 0 {
-			c.weights[i] -= d[i]
-		} else if c.err > 0 {
-			c.weights[i] += d[i]
-		}
+		c.weights[i] += direction * d[i]
 		sum += c.weights[i] * h[i]
 	}
 	c.err = v

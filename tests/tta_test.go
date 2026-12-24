@@ -28,6 +28,12 @@ func TestTTAChecksums(t *testing.T) {
 	if _, e := d.Read(p); e != io.EOF {
 		t.Fatal(e)
 	}
+	// Extra zero bytes are not legal padding, even with a valid CRC.
+	padded := append(bytes.Clone(input[:22]), block([]byte{8, 0, 0, 0})...)
+	padded = append(padded, block([]byte{0, 0, 0, 0})...)
+	if _, err := io.ReadAll(matrixOpen(t, padded)); err == nil {
+		t.Fatal("accepted whole-byte padding")
+	}
 	for i := range input {
 		bad := bytes.Clone(input)
 		bad[i] ^= 1
@@ -42,6 +48,35 @@ func TestTTAChecksums(t *testing.T) {
 		}
 	}
 }
+func TestTTAFrameReuse(t *testing.T) {
+	_, data := (matrixCase{name: "TTA", encoder: "tta", ext: "tta"}).input(t)
+	want, err := io.ReadAll(matrixOpen(t, data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rangeCounter{src: bytes.NewReader(data)}
+	d, err := velora.Open(io.NewSectionReader(r, 0, int64(len(data))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p [127]byte
+	if _, err := io.ReadFull(d, p[:]); err != nil {
+		t.Fatal(err)
+	}
+	r.calls = 0
+	for _, frame := range []int{40000, 1, 0, 32000} {
+		if err := velora.SeekFrame(d, int64(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(d, p[:]); err != nil || !bytes.Equal(p[:], want[frame*4:frame*4+len(p)]) || r.calls != 0 {
+			t.Fatal(frame, r.calls, err)
+		}
+	}
+	if tail, err := io.ReadAll(d); err != nil || !bytes.Equal(tail, want[32000*4+len(p):]) {
+		t.Fatal("next frame cursor", err)
+	}
+}
+
 func TestTTAWidths(t *testing.T) {
 	for _, c := range []struct{ sample, format string }{{"u8", "u8"}, {"s32", "s24le"}} {
 		t.Run(c.sample, func(t *testing.T) {

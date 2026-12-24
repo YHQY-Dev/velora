@@ -20,6 +20,7 @@ type Stream struct {
 	offsets              []int64
 	length, index        int
 	buf, pcm, pending    []byte
+	cached               bool
 	err                  error
 }
 
@@ -72,7 +73,13 @@ func (s *Stream) SeekFrame(src io.ReadSeeker, base, n int64) error {
 	i := int(n / int64(s.length))
 	if n == s.Total {
 		i = len(s.offsets) - 1
+	} else if s.cached && i == s.index-1 {
+		// The cursor is already at the following compressed frame.
+		s.pending = s.pcm[int(n%int64(s.length))*s.Channels*s.Bits/8:]
+		s.err = nil
+		return nil
 	}
+	s.cached = false
 	if base > math.MaxInt64-s.offsets[i] {
 		return invalid
 	}
@@ -110,6 +117,7 @@ func (s *Stream) next() error {
 	if i >= len(s.offsets)-1 {
 		return io.EOF
 	}
+	s.cached = false
 	s.buf = resize(s.buf, int(s.offsets[i+1]-s.offsets[i]))
 	if e := checked(s.src, s.buf); e != nil {
 		return e
@@ -155,10 +163,13 @@ func (s *Stream) next() error {
 			out = out[w:]
 		}
 	}
-	if len(r.p) != 0 || r.value != 0 {
+	// Only the partial final byte may contain zero padding, even when the
+	// bit reader prefetched a full word.
+	if len(r.p) != 0 || r.n >= 8 || r.value != 0 {
 		return invalid
 	}
 	s.pending = s.pcm
+	s.cached = true
 	s.index++
 	return nil
 }
