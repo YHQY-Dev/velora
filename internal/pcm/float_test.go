@@ -15,7 +15,7 @@ func TestFloatStereo(t *testing.T) {
 	}
 	x[0] = math.Copysign(0, -1)
 	y[1] = math.Inf(1)
-	for _, n := range []int{0, 1, 2, 3, 4, 5, 1024, 1031} {
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 7, 8, 9, 12, 15, 16, 1024, 1031} {
 		dst := make([]byte, n*8+2)
 		dst[n*8+1] = 71
 		FloatStereo(dst[1:], x[:n], y[:n], .000037)
