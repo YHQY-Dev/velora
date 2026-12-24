@@ -1,0 +1,5 @@
+The Go implementation in this directory adapts decoding logic from tak-rs 0.1.0
+https://github.com/Shizuku-in/tak-rs (bits, container, frame, residual, predict, stereo).
+These files are distributed under MPL-2.0; see LICENSE. Source is included in
+this directory. Binary distributors must make this covered source, including
+any changes to it, available and inform recipients how to obtain it.
