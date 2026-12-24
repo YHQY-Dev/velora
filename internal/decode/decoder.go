@@ -91,7 +91,7 @@ func detect(src io.Reader, o options) (Decoder, error) {
 		return nil, fault.TrackRange
 	}
 	if magic[0] == 0x0b && magic[1] == 0x77 {
-		return openDolby(input, original)
+		return openDolby(input, original, o)
 	}
 	switch string(magic[:]) {
 	case "\x30\x26\xb2\x75", "DSD ", "FRM8", "\x1a\x45\xdf\xa3":
@@ -107,7 +107,7 @@ func detect(src io.Reader, o options) (Decoder, error) {
 		size := end - pos + 4
 		section := io.NewSectionReader(file, pos-4, size)
 		if magic[0] == 0x30 {
-			return openASF(section, size)
+			return openASF(section, size, o)
 		}
 		if magic[0] != 0x1a {
 			return OpenDSD(section, size)

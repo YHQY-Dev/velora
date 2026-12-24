@@ -2,7 +2,6 @@ package asf
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -87,11 +86,8 @@ type packetReader struct {
 	pendingIndex   int
 }
 
-// openPacketsAt opens the packet stream at the data packet that starts at
-// offset bytes into the data packets, as Origin reports it. The reader drops
-// the payloads of objects that began in earlier packets, so its first object
-// is the first one that starts at or after the packet.
-func openPacketsAt(src io.ReaderAt, size int64, info header, offset int64) (*packetReader, error) {
+// openPackets validates the Data Object once. All restarts stay inside it.
+func openPackets(src io.ReaderAt, size int64, info header) (*packetReader, error) {
 	if info.StreamNumber == 0 || len(info.CodecConfig) < 14 {
 		return nil, errUnsupported
 	}
@@ -119,13 +115,8 @@ func openPacketsAt(src io.ReaderAt, size int64, info header, offset int64) (*pac
 	if length < asfDataHeader {
 		return nil, invalid("invalid ASF Data Object length %d", length)
 	}
-	if offset < 0 || offset > int64(length)-asfDataHeader {
-		return nil, invalid("invalid ASF packet offset %d", offset)
-	}
-	body := io.NewSectionReader(src, info.dataOffset+asfDataHeader+offset, int64(length)-asfDataHeader-offset)
+	body := io.NewSectionReader(src, info.dataOffset+asfDataHeader, int64(length)-asfDataHeader)
 	return &packetReader{
-		base:       offset,
-		resume:     offset > 0,
 		body:       body,
 		data:       bufio.NewReader(body),
 		stream:     info.StreamNumber,
@@ -137,35 +128,28 @@ func openPacketsAt(src io.ReaderAt, size int64, info header, offset int64) (*pac
 
 // Origin reports where the object Next returned last started: the offset of
 // its first packet among the data packets, and its place among the objects of
-// the stream that start in that packet. openPacketsAt at the packet, then
+// the stream that start in that packet. Restart at the packet, then
 // dropping that many objects, returns the object again.
 func (p *packetReader) Origin() (packet int64, index int) { return p.origin, p.originIndex }
+
+// Restart discards packet fragments but keeps the validated Data Object
+// bounds, packet buffer and underlying section. Offset comes from Origin.
+func (p *packetReader) Restart(offset int64) error {
+	if offset < 0 || offset > p.body.Size() {
+		return invalid("invalid ASF packet offset %d", offset)
+	}
+	if _, err := p.body.Seek(offset, io.SeekStart); err != nil {
+		return err
+	}
+	p.data.Reset(p.body)
+	*p = packetReader{body: p.body, data: p.data, base: offset, resume: offset > 0, stream: p.stream, blockAlign: p.blockAlign, minSize: p.minSize, maxSize: p.maxSize, packet: p.packet, object: p.object[:0]}
+	return nil
+}
 
 // CodecBlockBytes returns the size of one codec block in bytes.
 func (p *packetReader) CodecBlockBytes() int { return int(p.blockAlign) }
 
-// Clone preserves the packet cursor and buffered payloads and fragments.
-func (p *packetReader) Clone() *packetReader {
-	next := *p
-	body := *p.body
-	_, _ = body.Seek(-int64(p.data.Buffered()), io.SeekCurrent)
-	next.body = &body
-	next.data = bufio.NewReader(next.body)
-	next.packet = nil
-	next.fields.remaining = nil
-	if p.left != 0 {
-		next.fields.remaining = bytes.Clone(p.fields.remaining)
-	}
-	next.packed = bytes.Clone(p.packed)
-	next.object = nil
-	if p.objectLen != 0 {
-		next.object = bytes.Clone(p.object)
-	}
-	return &next
-}
-
-// next returns a selected media object, borrowed until the next call.
-// Next returns the next complete codec block.
+// Next returns a selected media object, borrowed until the next call.
 func (p *packetReader) Next(ctx context.Context) ([]byte, error) {
 	for {
 		if err := ctx.Err(); err != nil {

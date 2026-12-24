@@ -28,14 +28,17 @@ const (
 // broadcastStream consumes one bounded access unit at a time. WMA may emit
 // several frames per superframe; all plane references expire on the next call.
 type broadcastStream struct {
-	s       StreamInfo
-	native  bool
-	buf     []byte
-	off     int
-	pos     int64
-	err     error
-	next    func(func([][]float32) error) error
-	restart func() (*broadcastStream, error)
+	s            StreamInfo
+	native       bool
+	buf          []byte
+	off          int
+	pos          int64
+	err          error
+	next         func(func([][]float32) error) error
+	restart      func(broadcastPoint) error
+	index        broadcastIndex
+	output       func([][]float32) error
+	discardUntil int64
 }
 
 func newBroadcast(f audio.Format, c Codec, k Container) *broadcastStream {
@@ -58,12 +61,17 @@ func (b *broadcastStream) emit(p [][]float32) error {
 	w := b.Format().BitsPerSample / 8
 	size := len(p[0]) * len(p) * w
 	n := len(b.buf)
+	// Preserve logical buffer length for seek accounting and checkpoints.
+	// Discarded units must never be returned by a subsequent buffered seek.
 	if cap(b.buf) < n+size {
 		q := make([]byte, n+size)
 		copy(q, b.buf)
 		b.buf = q
 	} else {
 		b.buf = b.buf[:n+size]
+	}
+	if b.discardUntil-b.pos >= int64(n+size) {
+		return nil
 	}
 	dst := b.buf[n:]
 	for i := range p[0] {
@@ -95,33 +103,12 @@ func (b *broadcastStream) Read(dst []byte) (int, error) {
 		}
 		b.off = 0
 		b.buf = b.buf[:0]
-		b.err = b.next(b.emit)
+		b.err = b.next(b.output)
 	}
 	n := copy(dst, b.buf[b.off:])
 	b.off += n
 	b.pos += int64(n)
 	return n, nil
-}
-func (b *broadcastStream) seek(frame int64) error {
-	width := int64(b.s.Channels * b.Format().BitsPerSample / 8)
-	if frame < 0 || frame > math.MaxInt64/width {
-		return ErrFrameRange
-	}
-	target := frame * width
-	if target < b.pos {
-		fresh, e := b.restart()
-		if e != nil {
-			return e
-		}
-		fresh.native = b.native
-		fresh.restart = b.restart
-		*b = *fresh
-	}
-	_, e := io.CopyN(io.Discard, b, target-b.pos)
-	if e == io.EOF {
-		return ErrFrameRange
-	}
-	return e
 }
 func packetError(err error) error {
 	if err == nil || errors.Is(err, ErrUnsupported) || errors.Is(err, ErrCorrupt) || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -164,24 +151,9 @@ func InspectBroadcast(src io.ReaderAt, size int64, asfFile bool) (StreamInfo, er
 	}
 	return newBroadcast(h.Format(), c, k).s, nil
 }
-func openDolby(src, original io.Reader) (Decoder, error) {
+func openDolby(input, original io.Reader, o options) (Decoder, error) {
 	s, pos := seekOrigin(original)
-	b, e := startDolby(src)
-	if e != nil || s == nil {
-		return b, e
-	}
-	b.restart = func() (*broadcastStream, error) {
-		if _, e := s.Seek(pos-4, io.SeekStart); e != nil {
-			return nil, e
-		}
-		return startDolby(s)
-	}
-	return &positioned{b, b.seek}, nil
-}
-func startDolby(src io.Reader) (*broadcastStream, error) {
-	// Coalesce sync prefixes and bodies into sequential reads. Restarts
-	// construct a fresh buffer at the original stream offset.
-	src = bufio.NewReaderSize(src, 8192)
+	src := bufio.NewReaderSize(input, 8192)
 	scratch := make([]byte, dolby.MaxSyncframeSize)
 	first, e := dolby.ReadSyncframe(src, scratch)
 	if e != nil {
@@ -197,6 +169,9 @@ func startDolby(src io.Reader) (*broadcastStream, error) {
 		c, k = CodecEAC3, ContainerEAC3
 	}
 	b := newBroadcast(d.PCMFormat(), c, k)
+	b.output = b.emit
+	var offset int64
+	initial := d.NoiseState()
 	b.next = func(emit func([][]float32) error) error {
 		packet := first
 		first = nil
@@ -207,55 +182,117 @@ func startDolby(src io.Reader) (*broadcastStream, error) {
 				return err
 			}
 		}
+		point := broadcastPoint{offset: offset}
+		state := d.NoiseState()
+		offset += int64(len(packet))
 		p, err := d.Decode(packet)
 		if err != nil {
 			return packetError(err)
 		}
-		return emit(p)
+		if err = emit(p); err == nil {
+			b.remember(point, &state)
+		}
+		return err
 	}
-	return b, nil
-}
-func openASF(src io.ReaderAt, size int64) (Decoder, error) {
-	start := func() (*broadcastStream, error) {
-		config, p, e := asf.Open(src, size)
-		if e != nil {
-			return nil, e
-		}
-		d, e := wma.Open(config)
-		if e != nil {
-			return nil, packetError(e)
-		}
-		b := newBroadcast(d.PCMFormat(), CodecWMA, ContainerASF)
-		b.s.NominalBitrate = int64(binary.LittleEndian.Uint32(config[8:])) * 8
-		align := p.CodecBlockBytes()
-		var object []byte
-		b.next = func(emit func([][]float32) error) error {
-			if len(object) == 0 {
-				var err error
-				object, err = p.Next(context.Background())
-				if err == io.EOF {
-					if e := d.Drain(emit); e != nil {
-						return packetError(e)
-					}
-					return io.EOF
-				}
-				if err != nil {
-					return err
-				}
-				if align == 0 || len(object) == 0 || len(object)%align != 0 {
-					return ErrCorrupt
-				}
-			}
-			block := object[:align]
-			object = object[align:]
-			return packetError(d.Decode(block, emit))
-		}
+	if s == nil {
 		return b, nil
 	}
-	b, e := start()
+	b.configure(o)
+	b.restart = func(point broadcastPoint) error {
+		if _, err := s.Seek(pos-4+point.offset, io.SeekStart); err != nil {
+			return err
+		}
+		src.Reset(s)
+		first = nil
+		offset = point.offset
+		if point.pos == 0 {
+			d.Reset(initial)
+			return nil
+		}
+		d.Reset(*point.dither)
+		packet, err := dolby.ReadSyncframe(src, scratch)
+		if err != nil {
+			return err
+		}
+		offset += int64(len(packet))
+		_, err = d.Decode(packet)
+		return packetError(err)
+	}
+	return &positioned{b, b.seek}, nil
+}
+func openASF(src io.ReaderAt, size int64, o options) (Decoder, error) {
+	config, p, e := asf.Open(src, size)
 	if e != nil {
 		return nil, e
 	}
-	b.restart = start
+	d, e := wma.Open(config)
+	if e != nil {
+		return nil, packetError(e)
+	}
+	b := newBroadcast(d.PCMFormat(), CodecWMA, ContainerASF)
+	b.s.NominalBitrate = int64(binary.LittleEndian.Uint32(config[8:])) * 8
+	align := p.CodecBlockBytes()
+	var object []byte
+	var blockIndex int
+	b.output = b.emit
+	b.configure(o)
+	b.next = func(emit func([][]float32) error) error {
+		if len(object) == 0 {
+			var err error
+			blockIndex = 0
+			object, err = p.Next(context.Background())
+			if err == io.EOF {
+				if e := d.Drain(emit); e != nil {
+					return packetError(e)
+				}
+				return io.EOF
+			}
+			if err != nil {
+				return err
+			}
+			if align == 0 || len(object) == 0 || len(object)%align != 0 {
+				return ErrCorrupt
+			}
+		}
+		block := object[:align]
+		object = object[align:]
+		noise, fixed := d.NoiseState()
+		err := packetError(d.Decode(block, emit))
+		if err == nil && fixed {
+			off, i := p.Origin()
+			b.remember(broadcastPoint{offset: off, object: i, block: blockIndex, noise: noise}, nil)
+		}
+		blockIndex++
+		return err
+	}
+	b.restart = func(point broadcastPoint) error {
+		err := p.Restart(point.offset)
+		if err != nil {
+			return err
+		}
+		object = nil
+		if _, fixed := d.NoiseState(); !fixed {
+			d, err = wma.Open(config)
+			return packetError(err)
+		}
+		d.ResetFixed(point.noise, point.pos != 0)
+		if point.pos == 0 {
+			return nil
+		}
+		for i := 0; i <= point.object; i++ {
+			object, err = p.Next(context.Background())
+			if err != nil {
+				return err
+			}
+		}
+		if align <= 0 || len(object)%align != 0 || point.block >= len(object)/align {
+			return ErrCorrupt
+		}
+		blockIndex = point.block + 1
+		at := point.block * align
+		block := object[at : at+align]
+		object = object[at+align:]
+		return packetError(d.Decode(block, func([][]float32) error { return nil }))
+	}
 	return &positioned{b, b.seek}, nil
 }

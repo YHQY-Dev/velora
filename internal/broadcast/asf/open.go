@@ -30,6 +30,6 @@ func Open(src io.ReaderAt, size int64) ([]byte, *packetReader, error) {
 	if !h.Supported() {
 		return nil, nil, fault.Unsupported
 	}
-	p, err := openPacketsAt(src, size, h, 0)
+	p, err := openPackets(src, size, h)
 	return h.CodecConfig, p, err
 }
