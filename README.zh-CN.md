@@ -2,10 +2,10 @@
 
 [English](README.md) · [Apache-2.0 许可证](LICENSE) · [第三方许可与源码分发要求](docs/release.md#distribution)
 
-Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。详见 [v1.4.0 发布前验证](docs/v1.4.0.md)、[v1.3.0 支持范围](docs/v1.3.0.md)、[播放辅助接口](docs/playback.md)及[历史版本说明](docs/release.md)。
+Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。详见 [v1.4.0 验证报告](docs/v1.4.0.md)、[v1.3.0 支持范围](docs/v1.3.0.md)、[播放辅助接口](docs/playback.md)及[历史版本说明](docs/release.md)。
 
 ```sh
-go get github.com/YHQY-Dev/velora@v1.3.0
+go get github.com/YHQY-Dev/velora@v1.4.0
 ```
 
 `velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/RF64 WAVE、原生及 Ogg FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC、Ogg Vorbis 和 Ogg Opus。另支持 TTA1、TAK 编码模式 2（单声道和立体声）、Musepack SV8、CAF、Wave64 和 AU。M4A（AAC 或 ALAC）、未压缩 DSF/DSDIFF 及 WebM（Opus 或 Vorbis）需要随机访问，其余格式可从管道读取。DSD 以比特率的 1/8 输出 24 位 PCM。参见 [TAK 的 MPL-2.0 分发要求](internal/tak/NOTICE)及 [Musepack 的 MIT/BSD 声明](internal/musepack/NOTICE)。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。

@@ -1,11 +1,13 @@
-# Velora v1.4.0 (unreleased)
+# Velora v1.4.0
+
+Install with `go get github.com/YHQY-Dev/velora@v1.4.0` (Go 1.20+, no CGO).
 
 - Correct SILK synthesis, stereo transitions and CELT folding/anti-collapse. Add optional full-stream Opus PCM comparison.
 - Reduce repeated Vorbis setup, AAC working storage and Ogg CRC cost. Speed up common stereo ALAC/WavPack paths and avoid DSDIFF per-block scratch allocations.
 - Add bounded TAK indexing, Musepack preroll, adjacent M4A reads and implicit HE-AAC double-clock edit handling. Improve stereo resampling and album peak fallback.
 - See [measurements, reference provenance and release checks](v1.4.0.md). No new runtime dependencies or changes to format stability guarantees. The [TAK source obligations](../internal/tak/NOTICE) apply to the new seek implementation too.
 
-# Velora v1.3.0
+## Historical release: v1.3.0
 
 Install with `go get github.com/YHQY-Dev/velora@v1.3.0` (Go 1.20+, no CGO). This release focuses on read-only music playback, not editing, encoding or device management.
 
@@ -16,7 +18,7 @@ Install with `go get github.com/YHQY-Dev/velora@v1.3.0` (Go 1.20+, no CGO). This
 
 ## Distribution
 
-Velora's own code is [Apache-2.0](../LICENSE). Retain applicable third-party notices. In particular, distributors of binaries containing the MPL-2.0 TAK implementation must make the covered source, including changes, available and tell recipients how to obtain it. See [TAK notice](../internal/tak/NOTICE), [MPL-2.0](../internal/tak/LICENSE) and [v1.3.0 TAK source](https://github.com/YHQY-Dev/velora/tree/v1.3.0/internal/tak). Also see [Musepack MIT and BSD notices](../internal/musepack/NOTICE), [Opus](../internal/opus/COPYING) and [HE-AAC provenance and licenses](../internal/aac/he/PROVENANCE.md).
+Velora's own code is [Apache-2.0](../LICENSE). Retain applicable third-party notices. In particular, distributors of binaries containing the MPL-2.0 TAK implementation must make the covered source, including changes, available and tell recipients how to obtain it. See [TAK notice](../internal/tak/NOTICE), [MPL-2.0](../internal/tak/LICENSE) and [v1.4.0 TAK source](https://github.com/YHQY-Dev/velora/tree/v1.4.0/internal/tak) or [v1.3.0 TAK source](https://github.com/YHQY-Dev/velora/tree/v1.3.0/internal/tak). Also see [Musepack MIT and BSD notices](../internal/musepack/NOTICE), [Opus](../internal/opus/COPYING) and [HE-AAC provenance and licenses](../internal/aac/he/PROVENANCE.md).
 
 ## Historical release: v1.2.0
 
