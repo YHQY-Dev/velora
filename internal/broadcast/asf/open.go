@@ -6,7 +6,16 @@ import (
 )
 
 func asfReadAt(src io.ReaderAt, p []byte, off int64) error {
-	_, err := src.ReadAt(p, off)
+	n, err := src.ReadAt(p, off)
+	if n == len(p) && err == io.EOF {
+		return nil
+	}
+	if n != len(p) && err == nil {
+		return io.ErrUnexpectedEOF
+	}
+	return truncated(err)
+}
+func truncated(err error) error {
 	if err == io.EOF {
 		return io.ErrUnexpectedEOF
 	}

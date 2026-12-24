@@ -133,7 +133,7 @@ func InspectBroadcast(src io.ReaderAt, size int64, asfFile bool) (StreamInfo, er
 	if asfFile {
 		h, e := asf.Inspect(src, size)
 		if e != nil {
-			return StreamInfo{}, packetError(e)
+			return StreamInfo{}, e
 		}
 		if !h.Supported() {
 			return StreamInfo{}, ErrUnsupported
@@ -149,7 +149,7 @@ func InspectBroadcast(src io.ReaderAt, size int64, asfFile bool) (StreamInfo, er
 	var buf [dolby.MaxSyncframeSize]byte
 	p, e := dolby.ReadSyncframe(io.NewSectionReader(src, 0, size), buf[:])
 	if e != nil {
-		return StreamInfo{}, packetError(e)
+		return StreamInfo{}, e
 	}
 	h, _, e := dolby.ParseSyncframe(p, dolby.IsEnhanced(p))
 	if e != nil {
@@ -219,7 +219,7 @@ func openASF(src io.ReaderAt, size int64) (Decoder, error) {
 	start := func() (*broadcastStream, error) {
 		config, p, e := asf.Open(src, size)
 		if e != nil {
-			return nil, packetError(e)
+			return nil, e
 		}
 		d, e := wma.Open(config)
 		if e != nil {
@@ -240,7 +240,7 @@ func openASF(src io.ReaderAt, size int64) (Decoder, error) {
 					return io.EOF
 				}
 				if err != nil {
-					return packetError(err)
+					return err
 				}
 				if align == 0 || len(object) == 0 || len(object)%align != 0 {
 					return ErrCorrupt

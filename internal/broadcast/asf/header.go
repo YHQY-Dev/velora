@@ -2,13 +2,15 @@ package asf
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"io"
 )
 
 // errUnsupported indicates a container or packet layout the reader cannot handle.
-var errUnsupported = errors.New("unsupported ASF format")
+var errUnsupported = fault.Feature("unsupported ASF format")
+
+func invalid(format string, args ...any) error { return fault.Invalid(fmt.Sprintf(format, args...)) }
 
 // signature is the ASF header Object identifier in wire order.
 const signature = "\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c"
@@ -68,7 +70,7 @@ func Inspect(src io.ReaderAt, size int64) (header, error) {
 	end := binary.LittleEndian.Uint64(header[16:])
 	count := binary.LittleEndian.Uint32(header[24:])
 	if end < asfFileHeader || end > uint64(size) || count > asfMaxObjects {
-		return info, fmt.Errorf("invalid ASF header Object size or object count")
+		return info, invalid("invalid ASF header Object size or object count")
 	}
 	info.dataOffset = int64(end)
 	budget := asfMaxObjects
@@ -80,7 +82,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 	var header [asfObjectHeader]byte
 	for count != 0 && off < end {
 		if *budget == 0 || end-off < asfObjectHeader {
-			return fmt.Errorf("invalid ASF object list at %d", off)
+			return invalid("invalid ASF object list at %d", off)
 		}
 		*budget--
 		count--
@@ -89,7 +91,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 		}
 		size := binary.LittleEndian.Uint64(header[16:])
 		if size < asfObjectHeader || size > uint64(end-off) {
-			return fmt.Errorf("invalid ASF object length %d at %d", size, off)
+			return invalid("invalid ASF object length %d at %d", size, off)
 		}
 		id := string(header[:16])
 		body, length := off+asfObjectHeader, int64(size)-asfObjectHeader
@@ -97,7 +99,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 		switch id {
 		case asfFileGUID:
 			if info.fileProperties || extension || length < 80 {
-				return fmt.Errorf("invalid ASF File Properties Object")
+				return invalid("invalid ASF File Properties Object")
 			}
 			var fields [80]byte
 			if err := asfReadAt(src, fields[:], body); err != nil {
@@ -108,7 +110,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 			minPacket := binary.LittleEndian.Uint32(fields[68:])
 			maxPacket := binary.LittleEndian.Uint32(fields[72:])
 			if minPacket == 0 || minPacket > maxPacket || maxPacket > asfMaxPacket {
-				return fmt.Errorf("invalid ASF data packet size range %d to %d", minPacket, maxPacket)
+				return invalid("invalid ASF data packet size range %d to %d", minPacket, maxPacket)
 			}
 			info.minPacketSize, info.maxPacketSize = int(minPacket), int(maxPacket)
 		case asfStreamGUID:
@@ -121,7 +123,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 			info.encrypted = true
 		case asfHeaderExtGUID:
 			if extension || length < 22 {
-				return fmt.Errorf("invalid ASF header Extension Object")
+				return invalid("invalid ASF header Extension Object")
 			}
 			var fields [22]byte
 			if err := asfReadAt(src, fields[:], body); err != nil {
@@ -129,7 +131,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 			}
 			bytes := int64(binary.LittleEndian.Uint32(fields[18:]))
 			if bytes > length-22 {
-				return fmt.Errorf("invalid ASF header Extension size")
+				return invalid("invalid ASF header Extension size")
 			}
 			if err := info.walkObjects(src, body+22, body+22+bytes, -1, budget, true); err != nil {
 				return err
@@ -137,7 +139,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 		}
 	}
 	if count > 0 || off != end {
-		return fmt.Errorf("ASF object count does not match the header size")
+		return invalid("ASF object count does not match the header size")
 	}
 	return nil
 }
@@ -145,7 +147,7 @@ func (info *header) walkObjects(src io.ReaderAt, off, end int64, count int, budg
 func (info *header) readStream(src io.ReaderAt, offset, length int64) error {
 	var fields [54]byte
 	if length < int64(len(fields)) {
-		return fmt.Errorf("short ASF Stream Properties Object")
+		return invalid("short ASF Stream Properties Object")
 	}
 	if err := asfReadAt(src, fields[:], offset); err != nil {
 		return err
@@ -157,7 +159,7 @@ func (info *header) readStream(src io.ReaderAt, offset, length int64) error {
 	correctionSize := int64(binary.LittleEndian.Uint32(fields[44:]))
 	flags := binary.LittleEndian.Uint16(fields[48:])
 	if formatSize < 18 || formatSize+correctionSize > length-int64(len(fields)) || flags&127 == 0 {
-		return fmt.Errorf("invalid ASF audio stream properties")
+		return invalid("invalid ASF audio stream properties")
 	}
 	formatOffset := offset + int64(len(fields))
 	var formatTag [2]byte
@@ -170,7 +172,7 @@ func (info *header) readStream(src io.ReaderAt, offset, length int64) error {
 		return nil
 	}
 	if formatSize > 18+65535 {
-		return fmt.Errorf("ASF audio format is too large")
+		return invalid("ASF audio format is too large")
 	}
 	info.CodecConfig = make([]byte, int(formatSize))
 	if err := asfReadAt(src, info.CodecConfig, formatOffset); err != nil {

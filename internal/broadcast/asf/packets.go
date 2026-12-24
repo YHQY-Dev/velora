@@ -99,25 +99,28 @@ func openPacketsAt(src io.ReaderAt, size int64, info header, offset int64) (*pac
 		return nil, fmt.Errorf("%w: encrypted or interleaved ASF stream", errUnsupported)
 	}
 	if info.maxPacketSize == 0 {
-		return nil, fmt.Errorf("missing ASF data packet size")
+		return nil, invalid("missing ASF data packet size")
 	}
 	var data [asfDataHeader]byte
 	if err := asfReadAt(src, data[:], info.dataOffset); err != nil {
 		return nil, err
 	}
 	if string(data[:16]) != asfDataGUID {
-		return nil, fmt.Errorf("missing ASF Data Object")
+		return nil, invalid("missing ASF Data Object")
 	}
 	available := size - info.dataOffset
 	length := binary.LittleEndian.Uint64(data[16:])
 	if length == 0 && info.broadcast {
 		length = uint64(available)
 	}
-	if length < asfDataHeader || length > uint64(available) {
-		return nil, fmt.Errorf("invalid ASF Data Object length %d", length)
+	if length > uint64(available) {
+		return nil, io.ErrUnexpectedEOF
+	}
+	if length < asfDataHeader {
+		return nil, invalid("invalid ASF Data Object length %d", length)
 	}
 	if offset < 0 || offset > int64(length)-asfDataHeader {
-		return nil, fmt.Errorf("invalid ASF packet offset %d", offset)
+		return nil, invalid("invalid ASF packet offset %d", offset)
 	}
 	body := io.NewSectionReader(src, info.dataOffset+asfDataHeader+offset, int64(length)-asfDataHeader-offset)
 	return &packetReader{
@@ -171,7 +174,7 @@ func (p *packetReader) Next(ctx context.Context) ([]byte, error) {
 		if len(p.packed) > 0 {
 			length := int(p.packed[0])
 			if length == 0 || length > len(p.packed)-1 {
-				return nil, fmt.Errorf("invalid ASF compressed payload length")
+				return nil, invalid("invalid ASF compressed payload length")
 			}
 			value := p.packed[1 : 1+length]
 			p.packed = p.packed[1+length:]
@@ -222,22 +225,22 @@ func (p *packetReader) packetSize() (int, error) {
 	}
 	flags, err := p.data.Peek(offset + 2)
 	if err != nil {
-		return 0, io.ErrUnexpectedEOF
+		return 0, truncated(err)
 	}
 	lengthType := flags[offset] >> 5 & 3
 	if lengthType == 0 {
-		return 0, fmt.Errorf("missing length in variable-size ASF packet")
+		return 0, invalid("missing length in variable-size ASF packet")
 	}
 	width := 1 << (lengthType - 1)
 	header, err := p.data.Peek(offset + 2 + width)
 	if err != nil {
-		return 0, io.ErrUnexpectedEOF
+		return 0, truncated(err)
 	}
 	fields := asfBytes{remaining: header[offset+2:]}
 	length := fields.variable(lengthType)
 	if length < uint32(p.minSize) || length > uint32(p.maxSize) ||
 		length < uint32(len(header)+6) {
-		return 0, fmt.Errorf("invalid variable ASF packet length %d", length)
+		return 0, invalid("invalid variable ASF packet length %d", length)
 	}
 	return int(length), nil
 }
@@ -275,7 +278,7 @@ func (p *packetReader) readPacket() error {
 		count := c.byte()
 		p.left, p.lengthType = int(count&63), count>>6
 		if p.lengthType == 0 || p.left == 0 {
-			return fmt.Errorf("invalid ASF multiple-payload header")
+			return invalid("invalid ASF multiple-payload header")
 		}
 	}
 	if packetLength == 0 {
@@ -284,7 +287,7 @@ func (p *packetReader) readPacket() error {
 	headerLength := uint32(len(packet) - len(c.remaining))
 	if c.short || properties>>6 != 1 || packetLength > uint32(len(packet)) ||
 		padding > packetLength || packetLength-padding < headerLength {
-		return fmt.Errorf("invalid ASF packet header")
+		return invalid("invalid ASF packet header")
 	}
 	c.remaining = c.remaining[:packetLength-padding-headerLength]
 	p.fields, p.properties = c, properties
@@ -310,7 +313,7 @@ func (p *packetReader) payload() ([]byte, error) {
 	}
 	if len(replicated) == 1 {
 		if p.objectLen != 0 || len(data) == 0 {
-			return nil, fmt.Errorf("invalid ASF compressed payload")
+			return nil, invalid("invalid ASF compressed payload")
 		}
 		p.packed = data
 		return nil, nil
@@ -327,7 +330,7 @@ func (p *packetReader) start() {
 
 func (p *packetReader) fragment(number, offset uint32, replicated, data []byte) ([]byte, error) {
 	if len(replicated) != 0 && len(replicated) < 8 {
-		return nil, fmt.Errorf("invalid ASF replicated data")
+		return nil, invalid("invalid ASF replicated data")
 	}
 	if p.resume && p.objectLen == 0 && offset > 0 {
 		return nil, nil // The rest of an object that began before the first packet.
@@ -344,7 +347,7 @@ func (p *packetReader) fragment(number, offset uint32, replicated, data []byte) 
 		return data, nil
 	}
 	if size == 0 || size > asfMaxObject || offset > size || uint64(len(data)) > uint64(size-offset) {
-		return nil, fmt.Errorf("invalid ASF media object size")
+		return nil, invalid("invalid ASF media object size")
 	}
 	if offset == 0 && p.objectLen == 0 {
 		p.objectID, p.objectLen = number, size
@@ -352,7 +355,7 @@ func (p *packetReader) fragment(number, offset uint32, replicated, data []byte) 
 		p.start()
 	}
 	if number != p.objectID || size != p.objectLen || uint32(len(p.object)) != offset {
-		return nil, fmt.Errorf("out-of-order ASF media object fragment")
+		return nil, invalid("out-of-order ASF media object fragment")
 	}
 	p.object = append(p.object, data...)
 	if uint32(len(p.object)) == p.objectLen {
