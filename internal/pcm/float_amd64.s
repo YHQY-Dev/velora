@@ -2,6 +2,25 @@
 
 #include "textflag.h"
 
+DATA scale16<>+0(SB)/4, $0x38000000
+GLOBL scale16<>(SB), RODATA|NOPTR, $4
+TEXT ·unpack16(SB),NOSPLIT,$0-24
+ MOVQ dst+0(FP), DI
+ MOVQ src+8(FP), SI
+ MOVQ n+16(FP), CX
+ VBROADCASTSS scale16<>(SB), Y1
+convert:
+ VPMOVSXWD (SI), Y0
+ VCVTDQ2PS Y0, Y0
+ VMULPS Y1, Y0, Y0
+ VMOVUPS Y0, (DI)
+ ADDQ $16, SI
+ ADDQ $32, DI
+ SUBQ $8, CX
+ JNZ convert
+ VZEROUPPER
+ RET
+
 // SSE2 is part of the amd64 baseline. Convert after the double multiply.
 TEXT ·floatPairs(SB),NOSPLIT,$0-40
  MOVQ dst+0(FP), DI

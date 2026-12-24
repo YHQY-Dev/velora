@@ -7,6 +7,8 @@ import "golang.org/x/sys/cpu"
 // Shared by the integer dispatcher and floatPairs in float_amd64.s.
 var hasAVX2 = cpu.X86.HasAVX2
 
+func wide16() bool { return hasAVX2 }
+
 //go:noescape
 func interleave(dst *byte, left, right *float64, n int, gain float64, even bool)
 func accelerate(dst []byte, left, right []float64, gain float64, even bool) int {

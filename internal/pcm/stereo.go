@@ -30,6 +30,15 @@ func FloatStereo(dst []byte, left, right []float64, gain float64) {
 		binary.LittleEndian.PutUint32(dst[8*i+4:], math.Float32bits(float32(right[i]*gain)))
 	}
 }
+
+// Float16 normalizes signed little-endian samples without intermediate storage.
+func Float16(dst []float32, src []byte) {
+	src = src[:len(dst)*2]
+	i := normalize16(dst, src)
+	for ; i < len(dst); i++ {
+		dst[i] = float32(int16(binary.LittleEndian.Uint16(src[2*i:]))) / 32768
+	}
+}
 func sample(x float64, even bool) uint16 {
 	if x > 32767 {
 		x = 32767

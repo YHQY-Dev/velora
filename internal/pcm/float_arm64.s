@@ -2,6 +2,21 @@
 
 #include "textflag.h"
 
+TEXT ·unpack16(SB),NOSPLIT,$0-24
+ MOVD dst+0(FP), R0
+ MOVD src+8(FP), R1
+ MOVD n+16(FP), R2
+convert:
+ VLD1.P 16(R1), [V0.H8]
+ WORD $0x0f10a401 // SSHLL V1.4S,V0.4H,#0
+ WORD $0x4f10a402 // SSHLL2 V2.4S,V0.8H,#0
+ WORD $0x4f31e421 // SCVTF V1.4S,V1.4S,#15
+ WORD $0x4f31e442 // SCVTF V2.4S,V2.4S,#15
+ VST1.P [V1.S4,V2.S4], 32(R0)
+ SUBS $8,R2,R2
+ BNE convert
+ RET
+
 TEXT ·floatPairs(SB),NOSPLIT,$0-40
  MOVD dst+0(FP), R0
  MOVD left+8(FP), R1
