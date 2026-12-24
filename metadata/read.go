@@ -26,6 +26,8 @@ type Tags struct {
 	Cover                                                                        []byte
 	CoverMIME                                                                    string
 	ReplayGain                                                                   ReplayGain
+	SyncedLyrics                                                                 []Lyric
+	Chapters                                                                     []Chapter
 }
 
 // ReplayGain preserves the original text, including dB units and absent fields.

@@ -114,6 +114,8 @@ func (r *reader) comments(b []byte) error {
 		return ErrLimit
 	}
 	r.items -= int(count)
+	var legacy []byte
+	var mime string
 	for ; count != 0; count-- {
 		entry, ok := lengthField(&b, le)
 		if !ok {
@@ -124,7 +126,16 @@ func (r *reader) comments(b []byte) error {
 			continue
 		}
 		key := strings.ToUpper(string(k))
-		if key == "METADATA_BLOCK_PICTURE" {
+		switch key {
+		case "COVERARTMIME":
+			if mime == "" {
+				mime = string(v)
+			}
+		case "COVERART":
+			if len(legacy) == 0 {
+				legacy = v
+			}
+		case "METADATA_BLOCK_PICTURE":
 			raw, e := base64.StdEncoding.DecodeString(string(v))
 			if e != nil {
 				return ErrInvalid
@@ -132,9 +143,18 @@ func (r *reader) comments(b []byte) error {
 			if e = r.flacPicture(raw); e != nil {
 				return e
 			}
-		} else {
+		default:
 			r.set(key, string(v))
 		}
+	}
+	// Prefer typed FLAC pictures over the older untyped Vorbis pair,
+	// regardless of comment order.
+	if len(legacy) > 0 && len(r.Cover) == 0 {
+		raw, e := base64.StdEncoding.DecodeString(string(legacy))
+		if e != nil {
+			return ErrInvalid
+		}
+		r.picture(mime, raw, false)
 	}
 	return nil
 }

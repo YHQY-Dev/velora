@@ -115,6 +115,12 @@ func (r *reader) id3(h, b []byte) error {
 			}
 		}
 		if len(p) > 0 {
+			if id == "CHAP" {
+				if e := r.chapter(v, p); e != nil {
+					return e
+				}
+				continue
+			}
 			if e := r.frame(id, p[0], p[1:]); e != nil {
 				return e
 			}
@@ -195,6 +201,8 @@ func (r *reader) frame(id string, enc byte, b []byte) error {
 		}
 		_, data := splitText(enc, b[1:])
 		r.picture(string(mime), data, b[0] == 3)
+	case "SYLT", "SLT":
+		return r.synced(enc, b)
 	case "USLT", "ULT", "COMM", "COM":
 		if len(b) < 3 {
 			return ErrInvalid

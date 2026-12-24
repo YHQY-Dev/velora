@@ -43,6 +43,19 @@ func TestID3(t *testing.T) {
 		t.Fatal(x, e)
 	}
 }
+func TestLegacyVorbisCover(t *testing.T) {
+	for _, pair := range [][2]string{{"COVERART=YWJj", "coverartmime=image/png"}, {"COVERARTMIME=image/png", "COVERART=YWJj"}} {
+		b := le.AppendUint32(make([]byte, 4), 2)
+		for _, v := range pair {
+			b = le.AppendUint32(b, uint32(len(v)))
+			b = append(b, v...)
+		}
+		r := reader{items: 2}
+		if e := r.comments(b); e != nil || string(r.Cover) != "abc" || r.CoverMIME != "image/png" {
+			t.Fatal(e, r.Cover, r.CoverMIME)
+		}
+	}
+}
 func TestPictures(t *testing.T) {
 	pic := be.AppendUint32(nil, 3)
 	pic = append(be.AppendUint32(pic, 9), "image/png"...)
