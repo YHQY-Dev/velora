@@ -26,6 +26,8 @@ type Decoder struct {
 	pending    []byte
 }
 
+func (d *Decoder) PreSkip() uint16 { return d.src.PreSkip }
+
 func New(src *packets.Opus) *Decoder {
 	return &Decoder{src: src, first: true, gain: math.Exp2(float64(src.GainQ8) * math.Log2(10) / 5120)}
 }

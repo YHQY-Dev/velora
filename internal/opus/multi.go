@@ -11,6 +11,8 @@ type Multi struct {
 	buf, pending []byte
 }
 
+func (d *Multi) PreSkip() uint16 { return d.src.PreSkip }
+
 func NewMulti(src *packets.Opus, m packets.Mapping) *Multi {
 	d := &Multi{src: src, layout: m, width: 2}
 	for i := 0; i < m.Streams; i++ {

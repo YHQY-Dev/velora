@@ -3,6 +3,9 @@ package fault
 
 import "errors"
 
+var Limit = errors.New("velora: resource limit exceeded")
+var TrackRange = errors.New("velora: audio track out of range")
+var RandomAccess = errors.New("velora: random access required")
 var Corrupt = errors.New("velora: corrupt stream")
 var Unsupported = errors.New("velora: unsupported feature")
 

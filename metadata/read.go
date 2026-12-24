@@ -4,7 +4,6 @@ package metadata
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"io"
 	"strings"
@@ -12,7 +11,7 @@ import (
 
 var ErrInvalid = fault.Invalid("metadata: invalid tag")
 var ErrUnsupported = fault.Feature("metadata: unsupported format or tag feature")
-var ErrLimit = errors.New("metadata: tag budget exceeded")
+var ErrLimit = fault.Limit
 
 const maxBytes = 32 << 20
 
