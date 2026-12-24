@@ -19,6 +19,7 @@ type Decoder struct {
 	gain      float64
 	mode      int
 	frames    [48][]byte
+	inline    [960 * 2 * 2]byte // 20 ms of stereo S16 without a separate allocation
 	pcm       []byte
 	floating  bool
 	pending   []byte
@@ -129,7 +130,11 @@ func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, d
 	var dst []byte
 	if discard == nil {
 		if cap(d.pcm) < size {
-			d.pcm = make([]byte, size)
+			if size <= len(d.inline) {
+				d.pcm = d.inline[:]
+			} else {
+				d.pcm = make([]byte, size)
+			}
 		}
 		dst = d.pcm[:size]
 	}
