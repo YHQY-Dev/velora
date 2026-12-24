@@ -68,16 +68,24 @@ func (d *Multi) Read(p []byte) (int, error) {
 	return n, nil
 }
 func (d *Multi) SkipPacket(remaining int64) (int, error) {
-	if remaining < 5760 || len(d.pending) != 0 {
+	if remaining <= 0 {
 		return 0, nil
 	}
-	q, e := d.src.Next()
-	if e != nil {
-		return 0, e
+	if len(d.pending) == 0 {
+		q, e := d.src.Next()
+		if e != nil {
+			return 0, e
+		}
+		if int64(q.Samples) <= remaining {
+			var n int
+			e = d.packet(q, &n)
+			return n, e
+		}
+		if e = d.packet(q, nil); e != nil {
+			return 0, e
+		}
 	}
-	var n int
-	e = d.packet(q, &n)
-	return n, e
+	return skipPCM(&d.pending, d.width*d.src.Channels, remaining), nil
 }
 func (d *Multi) packet(q packets.OpusPacket, discard *int) error {
 	rest := q.Data

@@ -188,7 +188,15 @@ func (d *seekOgg) Read(p []byte) (int, error) {
 	return n, err
 }
 func (d *seekOgg) recordPoint() {
-	if d.index.due(d.position, d.Format()) {
+	position := d.position
+	// Ogg pages are commonly one second apart on the coded clock. The
+	// first page falls just short of that interval after Opus pre-skip.
+	if len(d.index.points) == 1 && d.index.points[0].position == 0 {
+		if op, ok := d.link.Reader.(interface{ PreSkip() uint16 }); ok {
+			position += int64(op.PreSkip()) * int64(d.Format().BitsPerSample/8*d.link.Channels)
+		}
+	}
+	if d.index.due(position, d.Format()) {
 		if restore := d.link.Reader.(interface{ Checkpoint() func() }).Checkpoint(); restore != nil {
 			if d.indexedLink != nil && d.indexedLink != d.link {
 				d.index = seekIndex{}
@@ -237,10 +245,20 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 		}
 		d.startLink()
 	}
+	// A byte-oriented Read may have stopped mid-frame. Drain just its
+	// suffix so an otherwise long seek can still use codec-level skips.
+	if rem := d.position % width; rem != 0 && target > d.position {
+		if _, err := io.CopyN(io.Discard, d, width-rem); err != nil {
+			if err == io.EOF {
+				return ErrFrameRange
+			}
+			return err
+		}
+	}
 	if target == d.position {
 		return nil
 	}
-	if s, ok := d.link.Reader.(interface{ SkipPacket(int64) (int, error) }); ok && d.position%width == 0 {
+	if s, ok := d.link.Reader.(interface{ SkipPacket(int64) (int, error) }); ok {
 		for {
 			n, e := s.SkipPacket((target - d.position) / width)
 			if e == io.EOF {
@@ -255,11 +273,20 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 			}
 			d.position += int64(n) * width
 			d.recordPoint()
+			if d.position == target {
+				return nil
+			}
 		}
 	}
-	if v, ok := d.link.Reader.(*vorbis.Decoder); ok && d.position%width == 0 {
-		skipped, e := v.Skip((target - d.position) / width)
-		d.position += skipped * width
+	if v, ok := d.link.Reader.(*vorbis.Decoder); ok {
+		start, format := d.position, d.Format()
+		skipped, e := v.Skip((target-start)/width, func(n int64) bool {
+			return d.index.due(start+n*width, format)
+		}, func(n int64) {
+			d.position = start + n*width
+			d.recordPoint()
+		})
+		d.position = start + skipped*width
 		if e != nil {
 			d.err = e
 			return e

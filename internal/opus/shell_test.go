@@ -24,6 +24,34 @@ var counts = func() (v [177][129]uint32) {
 	return
 }()
 
+func TestTwoPulseRanks(t *testing.T) {
+	for _, n := range []int{8, 9, 16, 31, 64, 120, 176} {
+		var got [176]float64
+		for rank := 0; rank < 2*n*n; rank++ {
+			unrank(got[:n], 2, uint32(rank))
+			left, idx := 2, uint32(rank)
+			for j, x := range got[:n] {
+				m := n - j
+				row := shells[m]
+				sign := 1
+				if idx >= row[left+1] {
+					idx -= row[left+1]
+					sign = -1
+				}
+				tail := left
+				for row[tail] > idx {
+					tail--
+				}
+				idx -= row[tail]
+				if x != float64(sign*(left-tail)) {
+					t.Fatal(n, rank, j, x)
+				}
+				left = tail
+			}
+		}
+	}
+}
+
 func TestShellSizes(t *testing.T) {
 	for n := 1; n < len(counts); n++ {
 		row := shells[n]

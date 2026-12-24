@@ -183,7 +183,7 @@ func (d *Decoder) Checkpoint() func() {
 
 // Skip advances over complete packets using their mode bits. Leave one
 // full long window for the caller to rebuild the exact right overlap.
-func (d *Decoder) Skip(frames int64) (int64, error) {
+func (d *Decoder) Skip(frames int64, due func(int64) bool, record func(int64)) (int64, error) {
 	if len(d.ready) > 0 {
 		return 0, nil
 	}
@@ -223,6 +223,16 @@ func (d *Decoder) Skip(frames int64) (int64, error) {
 		count -= d.padding()
 		if count < 0 {
 			return d.samples - start, ErrInvalid
+		}
+		// Only page ends chosen for the index need a real right window.
+		// The left overlap was skipped, so never expose this packet's PCM.
+		if due(d.samples-start+count) && d.src.PageCheckpoint() != nil {
+			if err := d.decode(p); err != nil {
+				return d.samples - start, err
+			}
+			d.ready = nil
+			record(d.samples - start)
+			continue
 		}
 		d.samples += count
 		d.prev = n

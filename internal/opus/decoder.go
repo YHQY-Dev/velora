@@ -106,15 +106,24 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 	return d.decodeFrames(p, int(p.Data[0]), frames, nil)
 }
 
-// SkipPacket advances predictive state without packing samples. The caller
-// reserves the maximum packet duration, so the target cannot fall inside it.
+// SkipPacket advances predictive state without packing whole discarded
+// packets. Keep the suffix of a packet containing the destination.
 func (d *Decoder) SkipPacket(remaining int64) (int, error) {
-	if remaining < 5760 || len(d.pending) != 0 {
+	if remaining <= 0 {
 		return 0, nil
+	}
+	if len(d.pending) != 0 {
+		return d.skipPending(remaining), nil
 	}
 	p, err := d.src.Next()
 	if err != nil {
 		return 0, err
+	}
+	if int64(p.Samples) > remaining {
+		if err := d.packet(p); err != nil {
+			return 0, err
+		}
+		return d.skipPending(remaining), nil
 	}
 	frames, err := p.Frames(d.frames[:0])
 	if err != nil || len(frames) == 0 {
@@ -123,6 +132,23 @@ func (d *Decoder) SkipPacket(remaining int64) (int, error) {
 	var skipped int
 	err = d.decodeFrames(p, int(p.Data[0]), frames, &skipped)
 	return skipped, err
+}
+
+func (d *Decoder) skipPending(remaining int64) int {
+	width := 2 * d.src.Channels
+	if d.floating {
+		width *= 2
+	}
+	return skipPCM(&d.pending, width, remaining)
+}
+
+func skipPCM(pending *[]byte, width int, remaining int64) int {
+	n := len(*pending) / width
+	if remaining < int64(n) {
+		n = int(remaining)
+	}
+	*pending = (*pending)[n*width:]
+	return n
 }
 
 func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, discard *int) error {
