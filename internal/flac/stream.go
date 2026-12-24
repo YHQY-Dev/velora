@@ -168,6 +168,17 @@ func (r *Reader) Bytes() int  { return (r.Depth + 7) / 8 }
 func (r *Reader) DigestMode() { r.raw = true }
 
 func (r *Reader) interleave(n, layout int) error {
+	// Mono S16 needs neither channel interleaving nor bit-depth padding.
+	if r.Channels == 1 && r.Depth == 16 {
+		dst := r.pcm[:2*n]
+		for i, v := range r.samples[:n] {
+			if int64(int16(v)) != v {
+				return ErrInvalid
+			}
+			binary.LittleEndian.PutUint16(dst[2*i:], uint16(v))
+		}
+		return nil
+	}
 	start := 0
 	if r.Channels == 2 && r.Depth%8 == 0 && !(r.raw && r.Depth == 8) {
 		var err error
