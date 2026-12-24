@@ -52,8 +52,8 @@ func checkProfile(t *testing.T, data []byte, codec v.Codec) {
 	}
 }
 
-// Zero-bit mantissas use decoder-specific dither. Compare channel energy
-// for broadband input; the separate isolated tones check waveform and order.
+// Check the default FFmpeg dither sequence as well as channel energy.
+// The quieter low-pass LFE has a higher relative S16 rounding floor.
 func TestDolbyNoise(t *testing.T) {
 	for _, c := range []v.Codec{v.CodecAC3, v.CodecEAC3} {
 		t.Run(string(c), func(t *testing.T) {
@@ -70,15 +70,16 @@ func TestDolbyNoise(t *testing.T) {
 				t.Fatal(len(got), len(want), e)
 			}
 			for ch := 0; ch < 6; ch++ {
-				var a, b float64
+				var a, b, diff float64
 				for i := 2 * ch; i < len(got); i += 12 {
 					x, y := float64(int16(binary.LittleEndian.Uint16(got[i:]))), float64(int16(binary.LittleEndian.Uint16(want[i:])))
 					a += x * x
 					b += y * y
+					diff += (x - y) * (x - y)
 				}
 				db := 10 * math.Log10(a/b)
-				t.Logf("channel %d: %.3f dB", ch, db)
-				if !(math.Abs(db) < 1) {
+				t.Logf("channel %d: %.3f dB, SNR %.2f dB", ch, db, 10*math.Log10(b/diff))
+				if !(math.Abs(db) < 0.1 && 10*math.Log10(b/diff) > 40) {
 					t.Error(ch, db)
 				}
 			}

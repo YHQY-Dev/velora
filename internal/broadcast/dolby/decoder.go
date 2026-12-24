@@ -98,7 +98,7 @@ type coreDecoder struct {
 	cplfleak, cplsleak                            int
 
 	// random is the state of the generator of the dither.
-	random uint32
+	random Noise
 
 	// Scratch of the bit allocation, and of the transform.
 	psd    [maxBins]int
@@ -112,14 +112,14 @@ type coreDecoder struct {
 func newCoreDecoder() *coreDecoder {
 	d := &coreDecoder{gains: make([]uint8, 0, maxBins)}
 	d.tf.transformTables = sharedTransformTables()
-	d.random = 1
+	d.random.words = initialWords
 	d.spx.noise = 1
 	return d
 }
 
 // decodeFrame decodes the audio blocks of the syncframe whose bsi r read
 // last, into pcm.
-func (d *coreDecoder) decodeFrame(pcm []float32, programGain *[6]float32) error {
+func (d *coreDecoder) decodeFrame(pcm *[MaxChannels][]float32, programGain *[6]float32) error {
 	h := &d.h
 	if h.Enhanced {
 		if err := d.parseAudioFrame(); err != nil {
@@ -152,14 +152,13 @@ func (d *coreDecoder) decodeFrame(pcm []float32, programGain *[6]float32) error 
 			gain = programGain[blk]
 		}
 		d.compress(gain)
-		d.decodeBlock(pcm[MaxChannels*BlockLength*blk:])
+		d.decodeBlock(pcm, blk*BlockLength)
 	}
 	return nil
 }
 
 // outputOf is, for each audio coding mode, the channel of the output of
-// each full-bandwidth channel of the stream, in their order; -1 for the
-// single surround channel, which goes to both surround outputs.
+// each full-bandwidth channel of the stream, in their coded order.
 var outputOf = [8][maxFull]int{
 	{Left, Right},
 	{Center},
@@ -173,25 +172,18 @@ var outputOf = [8][maxFull]int{
 
 // decodeBlock turns the coefficients of the block parseBlock read into
 // samples, in pcm.
-func (d *coreDecoder) decodeBlock(pcm []float32) {
-	pcm = pcm[:MaxChannels*BlockLength]
-	clear(pcm)
+func (d *coreDecoder) decodeBlock(pcm *[MaxChannels][]float32, at int) {
 	for c := 0; c < int(d.h.FullChannels); c++ {
 		ch := &d.ch[c]
 		d.tf.inverse(&ch.coef, &ch.overlap, ch.blksw, &d.out)
-		d.put(pcm, outputOf[d.h.Mode][c])
+		// A dependent stream can replace the independent side pair.
+		if dst := pcm[outputOf[d.h.Mode][c]]; dst != nil {
+			copy(dst[at:], d.out[:])
+		}
 	}
 	if d.h.LFE {
 		ch := &d.ch[lfeIndex]
 		d.tf.inverse(&ch.coef, &ch.overlap, false, &d.out)
-		d.put(pcm, LFE)
-	}
-}
-
-// put writes the block of samples the transform made into channel c of
-// pcm.
-func (d *coreDecoder) put(pcm []float32, c int) {
-	for i, v := range d.out {
-		pcm[MaxChannels*i+c] = v
+		copy(pcm[LFE][at:], d.out[:])
 	}
 }

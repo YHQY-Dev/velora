@@ -8,11 +8,11 @@ const (
 	// audio blocks, and so of an MP4 sample of AC-3.
 	FrameLength = 6 * BlockLength
 
-	// MaxChannels is the stride of the core PCM scratch buffer.
+	// MaxChannels bounds the output planes of one substream.
 	MaxChannels = 6
 )
 
-// Speaker lanes in the interleaved core scratch buffer.
+// Speaker lanes in the core output.
 const (
 	Left = iota
 	Right

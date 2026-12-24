@@ -32,7 +32,6 @@ type Decoder struct {
 	depMode  int
 	depMap   uint16
 	lanes    [maxProgramChannels]packetLane
-	scratch  [FrameLength * MaxChannels]float32
 	samples  []float32
 	planes   [maxProgramChannels][]float32
 	failed   error
@@ -70,6 +69,17 @@ func NewDecoder(packet []byte, enhanced bool) (*Decoder, error) {
 		}
 	}
 	return d, nil
+}
+
+// NoiseState captures the two random sequences before an independent frame.
+// Replaying that frame reconstructs the overlap for the following frame.
+func (d *Decoder) NoiseState() Noise { n := d.core.random; n.spx = d.core.spx.noise; return n }
+func (d *Decoder) Reset(state Noise) {
+	c := d.core
+	*c = coreDecoder{gains: c.gains[:0], random: state}
+	c.tf.transformTables = sharedTransformTables()
+	c.spx.noise = state.spx
+	d.failed = nil
 }
 
 // PCMFormat reports the sample rate and order of the active speaker planes.
@@ -184,19 +194,14 @@ func (d *Decoder) decodeSubstream(core *coreDecoder, h Frame, frame []byte, gain
 	core.r.Pos = h.EndBit
 	defer func() { core.r.Reset(nil) }()
 	frames := h.Blocks * BlockLength
-	if err := core.decodeFrame(d.scratch[:frames*MaxChannels], gain); err != nil {
-		return err
-	}
+	var output [MaxChannels][]float32
 	for ch, lane := range d.lanes[:len(d.format.Layout)] {
 		if lane.dependent != (h.StreamType == StreamDependent) {
 			continue
 		}
-		plane := d.samples[ch*total+offset : ch*total+offset+frames]
-		for i := range plane {
-			plane[i] = d.scratch[i*MaxChannels+lane.index]
-		}
+		output[lane.index] = d.samples[ch*total+offset : ch*total+offset+frames]
 	}
-	return nil
+	return core.decodeFrame(&output, gain)
 }
 
 func (h Frame) Format() audio.Format {

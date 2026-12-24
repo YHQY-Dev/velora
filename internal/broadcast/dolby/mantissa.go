@@ -35,16 +35,6 @@ type groups struct {
 	v4         [2]float32
 }
 
-// ditherScale scales the dither, of a uniform distribution of [-1, 1), to
-// that of [-0.707, 0.707), as section 7.3.4 recommends.
-const ditherScale = 0.70710677
-
-// dither returns the next value of the dither.
-func (d *coreDecoder) dither() float32 {
-	d.random = d.random*1664525 + 1013904223
-	return float32(int32(d.random)) * (ditherScale / (1 << 31))
-}
-
 // mantissas reads the mantissas of a channel's bins, of start to end, and
 // sets their coefficients: a mantissa of no bits is dither when dither is
 // set, else 0.
@@ -129,8 +119,9 @@ func (d *coreDecoder) decouple() {
 			}
 			for bin := 37 + 12*s; bin < 49+12*s; bin++ {
 				v := cpl.coef[bin]
-				if cpl.bap[bin] == 0 && ch.dithflag {
-					v = d.dither() * expScale[cpl.exp[bin]]
+				// Coupled channels share one draw per bin, before scaling.
+				if cpl.bap[bin] == 0 && !ch.dithflag {
+					v = 0
 				}
 				ch.coef[bin] = v * co
 			}

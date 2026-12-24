@@ -279,7 +279,7 @@ func (d *coreDecoder) parseBlock(blk int) error {
 			return err
 		}
 		if d.cplinu && d.chincpl[c] && !gotCpl {
-			if err := d.channelMantissas(&g, cpl, blk, zero, false); err != nil {
+			if err := d.channelMantissas(&g, cpl, blk, zero, true); err != nil {
 				return err
 			}
 			gotCpl = true
