@@ -149,6 +149,7 @@ type seekOgg struct {
 	index       seekIndex
 	indexedLink *oggLink
 	options     options
+	partial     [32]byte // one frame of up to eight float channels
 }
 
 // If headers end at a page boundary, rewind the packet cursor rather
@@ -248,11 +249,27 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 	// A byte-oriented Read may have stopped mid-frame. Drain just its
 	// suffix so an otherwise long seek can still use codec-level skips.
 	if rem := d.position % width; rem != 0 && target > d.position {
-		if _, err := io.CopyN(io.Discard, d, width-rem); err != nil {
+		// A partial-frame scrub should not allocate a LimitedReader or
+		// borrow an 8 KiB copy buffer for a handful of bytes.
+		for left := width - rem; left > 0; {
+			n := int64(len(d.partial))
+			if left < n {
+				n = left
+			}
+			read, err := d.Read(d.partial[:n])
+			left -= int64(read)
+			if left == 0 {
+				break
+			}
 			if err == io.EOF {
 				return ErrFrameRange
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			if read == 0 {
+				return io.ErrNoProgress
+			}
 		}
 	}
 	if target == d.position {

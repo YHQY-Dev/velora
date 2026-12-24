@@ -86,6 +86,8 @@ func TestLongStream(t *testing.T) {
 						t.Fatal(pass, n, e)
 					}
 				}
+				runtime.ReadMemStats(&after)
+				t.Logf("7 replay passes: allocated %d bytes, %d objects, %d automatic collections, %d ns total GC pause", after.TotalAlloc-before.TotalAlloc, after.Mallocs-before.Mallocs, after.NumGC-before.NumGC, after.PauseTotalNs-before.PauseTotalNs)
 				runtime.GC()
 				runtime.ReadMemStats(&after)
 				runtime.KeepAlive(d)
