@@ -1,5 +1,7 @@
 # Velora v1.2.0
 
+This document describes the published v1.2.0 release. For the unreleased tree see [v1.3.0 validation and limits](v1.3.0.md).
+
 - Adds IEEE float and RF64 WAVE, Ogg FLAC, 4–32-bit FLAC and APEv2 metadata.
 - Expands experimental decoding to multichannel ALAC and Opus, double-rate HE-AAC v1/v2 and WavPack hybrid base streams.
 - Reduces cold seek times on several formats and allocations for AAC and Opus. Full decode throughput varies; see the [measurements](performance.md#v120-vs-v110) and the validation notes below.

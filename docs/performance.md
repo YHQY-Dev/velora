@@ -1,5 +1,7 @@
 # Audio decoder measurements
 
+See [v1.3.0 development measurements](v1.3.0.md#measurements) for the current comparison and its limitations.
+
 ## v1.2.0 vs v1.1.0
 
 Windows amd64, i5-14600K, Go 1.27.0, CGO disabled. Median of five 300 ms runs per case, separate runs of the two trees. The matrix uses 2.56 s generated stereo inputs; cold seek includes opening, seeking to 90% and reading four bytes. This is **not** a long-file latency bound. Times in microseconds, allocation in bytes per full decode.

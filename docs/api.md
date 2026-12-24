@@ -2,7 +2,7 @@
 
 ## Ownership and output
 
-`Open` and `OpenFloat32` start at the current input position and never close the input. Give each live decoder an independent cursor. Serialize calls on a single decoder. M4A detection needs a seekable `io.ReaderAt` even with `SeekDisabled`, because demuxing requires random access. Format-specific constructors bypass signature detection. `Open` now accepts variadic options; when passing it to a function expecting a single-argument function, use a closure.
+`Open` and `OpenFloat32` start at the current input position and never close the input. Give each live decoder an independent cursor. Serialize calls on a single decoder. M4A, WebM and DSF/DSDIFF detection need a seekable `io.ReaderAt` even with `SeekDisabled`, because demuxing requires random access. Format-specific constructors bypass signature detection. `Open` now accepts variadic options; when passing it to a function expecting a single-argument function, use a closure.
 
 | Operation | Unit | Notes |
 |---|---|---|
@@ -15,7 +15,7 @@ Always process the returned prefix before handling an error. Either output may e
 
 `Info()` describes the source, not the output. A zero source bit depth denotes a lossy stream. Ogg reports the current link's codec; chained links must keep sample rate and channel count. MP3 only exposes a duration here when the decoder knows its playable bounds. AAC in ADTS has no edit list. Unknown lengths do not cause a scan.
 
-WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. For IEEE float WAVE, `OpenFloat32` bypasses integer conversion. `Open` rounds to nearest even, saturates to S32 and maps NaN to zero. FLAC depths 4–32 are left-aligned in the next whole byte width. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. Lossy codecs convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
+WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. For IEEE float WAVE and WavPack, `OpenFloat32` bypasses integer conversion. Use `OpenWavPackCorrectedFloat32(wv, wvc)` for paired hybrid inputs. `Open` rounds to nearest even, saturates to S32 and maps NaN to zero. FLAC depths 4–32 are left-aligned in the next whole byte width. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. MP3, AAC, Opus and Vorbis convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
 
 ## Positioning
 
@@ -42,4 +42,4 @@ Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported`
 
 `FFMPEG=ffmpeg go test -count=1 ./...` generates files for integer/float agreement, exact float seeks and tag interoperability. `go test -tags purego ./...` exercises scalar paths. [AIFF specification references](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/AIFF/AIFF.html) describe the COMM and SSND conventions. The streaming reader requires COMM before SSND and accepts integer rates only. Floating-point input is distinct from floating-point output.
 
-ALAC uses the required M4A sample table; APE uses the file's frame table. Neither counts toward the optional checkpoint budget. WavPack stores up to 128 block offsets by default (16 bytes each, subject to the index budget and seek policy). It scans headers from the preceding offset, not the audio payloads. Skipped blocks are not CRC-verified; read sequentially for full validation. The new lossless readers are experimental; see [release scope](release.md). Do not infer support for a codec from a container or from successful tag parsing.
+ALAC uses the required M4A sample table; APE and TTA use the file's frame table. These do not count toward the optional checkpoint budget. WavPack stores up to 128 block offsets by default (16 bytes each, subject to the index budget and seek policy). It scans headers from the preceding offset, not the audio payloads. Skipped blocks are not CRC-verified; read sequentially for full validation. Paired WavPack keeps an additional 8-byte offset per checkpoint. See [current support boundaries](v1.3.0.md). Do not infer support for a codec from a container or from successful tag parsing.

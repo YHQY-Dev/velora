@@ -2,13 +2,13 @@
 
 [English](README.md) · [Apache-2.0 许可证](LICENSE) · [Opus 第三方声明](internal/opus/COPYING)
 
-Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。ALAC、WavPack 和 Monkey’s Audio 仍为实验性支持。详见[验证结果与已知限制](docs/release.md)。
+Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。详见 [v1.3.0 开发版支持范围](docs/v1.3.0.md)、[播放辅助接口](docs/playback.md)及[历史版本说明](docs/release.md)。
 
 ```sh
 go get github.com/YHQY-Dev/velora@v1.2.0
 ```
 
-`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/RF64 WAVE、原生及 Ogg FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC、Ogg Vorbis 和 Ogg Opus。M4A（AAC 或 ALAC）需要随机访问，其余格式可从管道读取。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
+`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/RF64 WAVE、原生及 Ogg FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC、Ogg Vorbis 和 Ogg Opus。另支持 TTA1、TAK 编码模式 2（单声道和立体声）、Musepack SV8、CAF、Wave64 和 AU。M4A（AAC 或 ALAC）、未压缩 DSF/DSDIFF 及 WebM（Opus 或 Vorbis）需要随机访问，其余格式可从管道读取。DSD 以比特率的 1/8 输出 24 位 PCM。参见 [TAK 的 MPL-2.0 分发要求](internal/tak/NOTICE)及 [Musepack 的 MIT/BSD 声明](internal/musepack/NOTICE)。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
 
 ```go
 // src 为 io.Reader，dst 为接收原始 PCM 的 io.Writer。
@@ -23,8 +23,10 @@ return err
 
 输出保留采样率和声道数，按声道交错排列。整数无损格式保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
 
-- **ALAC（实验性）**：`OpenM4A` 支持单轨、1～8 声道。常规包时长固定，最后一包可以更短；使用 MP4 采样表定位。
-- **WavPack（实验性）**：`OpenWavPack` 支持单声道或立体声整数无损块及混合模式的有损基础流。不支持浮点、DSD 和 `.wvc` 校正文件。定位从稀疏索引开始扫描块头，只解码目标块。
+- **TTA1（实验性）**：`Open` 支持未加密的 8/16/24 位整数流、逐帧 CRC 和索引定位。
+- **CAF / Wave64 / AU（实验性）**：`Open` 支持已知数据长度的 8/16/24/32 位整数 PCM。另见[播放辅助功能及限制](docs/playback.md)。
+- **ALAC（实验性）**：`OpenM4A` 默认选择首条音轨，`OpenM4ATrack` 可按从零开始的音轨编号选择。支持 1～8 声道。常规包时长固定，最后一包可以更短；使用 MP4 采样表定位。
+- **WavPack**：标准 16 位单声道及立体声无损 PCM 纳入正式支持范围。其他整数位深、最多 8 声道、浮点及混合模式仍属实验性支持。混合模式仅打开基础流为有损输出，通过 `OpenWavPackCorrected(wv, wvc)` 或 `OpenWavPackCorrectedFloat32(wv, wvc)` 传入配对校正文件可恢复无损音频。不支持 WavPack 内封装的 DSD。定位从稀疏索引开始扫描块头，只解码目标块。
 - **Monkey’s Audio（实验性）**：`OpenAPE` 支持带定位表的 3.99 版 16/24 位单声道或立体声文件，主要验证了 16 位立体声 Normal 模式。
 - **AIFF / AIFF-C**：`OpenAIFF` 支持最高 32 位整数 PCM，包括 `NONE` 和 `sowt`。要求整数采样率且 COMM 位于 SSND 前。输出按字节对齐，`Info()` 提供源文件的有效位深。
 - **WAVE**：读取首个 PCM 或 IEEE 浮点数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。32/64 位浮点默认饱和转换为 S32LE，`OpenFloat32` 输出不限幅。RF64 使用 `ds64` 的数据长度。
@@ -32,11 +34,11 @@ return err
 - **MP3（实验性）**：支持 MPEG-1/2/2.5 Layer III 的 9 种采样率（8～48 kHz），单声道、立体声、中侧与强度立体声，CBR 和 VBR，输出有符号 S16LE。`OpenMP3` 返回的解码器可通过 `Metadata()` 读取 Xing、Info 或 VBRI 的帧数和字节数。有效的 LAME 或兼容标签会触发无缝裁剪。暂不支持自由码率和 CRC 校验。
 - **Ogg Vorbis（实验性）**：支持 Floor 0/1、Residue 0/1/2，按 Vorbis 声道顺序输出 S16LE，校验页 CRC，按结束页的采样位置裁剪。支持同采样率、同声道数的链式播放，以及可跳转输入上的精确定位（复用已解码页的检查点）。不支持多流复用。另支持 Ogg FLAC 1.0 映射。30 秒立体声合成音频解码耗时 **15.33 ms**，详见[测试方法](docs/performance.md)。
 
-- **AAC（实验性）**：通过 `OpenADTS(src)` 或 `OpenM4A(readerAt, size)` 解码单声道、立体声 S16LE。支持单轨非分片 M4A 的单段正常速率编辑。可跳转输入通过稀疏检查点精确定位。首个访问单元带 SBR 时支持 HE-AAC v1/v2，按双倍采样率输出立体声（无 PS 的单声道复制到两侧）。不支持降采样 SBR 或 DRM。[SBR/PS 来源](internal/aac/he/NOTICE)。
+- **AAC（实验性）**：通过 `OpenADTS(src)` 或 `OpenM4A(readerAt, size)` 解码 1–6 或 8 声道 AAC-LC。支持非分片 M4A 的单段正常速率编辑。可跳转输入通过稀疏检查点精确定位。首个访问单元带 SBR 时支持 HE-AAC v1/v2，按双倍采样率输出立体声（无 PS 的单声道复制到两侧）。M4A 显式指定同速率 SBR 时改用降采样输出。不支持多声道 HE 或 DRM。[SBR/PS 来源](internal/aac/he/NOTICE)。
 
 - **Ogg Opus（实验性）**：`OpenOgg` 可解码 SILK、CELT 和混合模式，输出 48 kHz S16LE（映射族 0 或 1，最多 8 声道，WAVE 声道顺序），自动跳过编码前延迟、应用增益并裁剪尾部。30 秒立体声合成音频解码耗时 **75.78 ms**，详见[测试方法](docs/performance.md)。
 
-`packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（单轨非分片 AAC 或 ALAC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
+`packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（非分片 AAC 或 ALAC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
 
 [FLAC 性能复测](docs/performance.md)：在 i5-14600K 上，两个 24 位 FLAC 样本的完整解码耗时从 `816c7b7` 的 103.50 / 203.41 ms 降至 **93.94 / 162.76 ms**。
 
