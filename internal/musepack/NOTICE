@@ -1,0 +1,9 @@
+bits.go, frame.go, huff.go, huffsv8.go, noise.go, requant.go and synth.go
+adapted from https://github.com/colespringer/waxflow/tree/85d6ebe84bccab9179386fec0943368bcfe60c88/codec/musepack
+Copyright (c) 2026 Cole Springer. MIT, see LICENSE.WaxFlow.
+Changes: Go 1.20 loops and initialization, local errors, SV8-only frame path.
+
+The Huffman books, bitstream, requantization and synthesis logic derive from
+libmpcdec (musepack_src_r475), https://www.musepack.net.
+Copyright (c) 2005-2009, The Musepack Development Team.
+BSD-3-Clause, see LICENSE.libmpcdec.
