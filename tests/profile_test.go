@@ -53,7 +53,8 @@ func checkProfile(t *testing.T, data []byte, codec v.Codec) {
 }
 
 // Check the default FFmpeg dither sequence as well as channel energy.
-// The quieter low-pass LFE has a higher relative S16 rounding floor.
+// Compare native floats: on quiet low-pass LFE, a single S16 rounding
+// step can dominate the signal error. Check S16 separately in LSB units.
 func TestDolbyNoise(t *testing.T) {
 	for _, c := range []v.Codec{v.CodecAC3, v.CodecEAC3} {
 		t.Run(string(c), func(t *testing.T) {
@@ -64,22 +65,42 @@ func TestDolbyNoise(t *testing.T) {
 				t.Fatal(e)
 			}
 			checkProfile(t, p, c)
-			got, e := io.ReadAll(matrixOpen(t, p))
-			want := matrixFF(t, "-i", path, "-f", "s16le", "-")
-			if e != nil || len(got) != len(want) {
-				t.Fatal(len(got), len(want), e)
+			d, e := v.OpenFloat32(bytes.NewReader(p))
+			if e != nil {
+				t.Fatal(e)
+			}
+			var got []float32
+			var buf [4096]float32
+			for {
+				n, err := d.Read(buf[:])
+				got = append(got, buf[:n]...)
+				if err == io.EOF {
+					break
+				}
+				if err != nil || n == 0 {
+					t.Fatal(n, err)
+				}
+			}
+			want := matrixFF(t, "-i", path, "-f", "f32le", "-")
+			pcm, e := io.ReadAll(matrixOpen(t, p))
+			ref := matrixFF(t, "-i", path, "-f", "s16le", "-")
+			if e != nil || len(got)*4 != len(want) || len(got)*2 != len(pcm) || len(pcm) != len(ref) || len(got)%6 != 0 {
+				t.Fatal(len(got), len(want), len(pcm), len(ref), e)
 			}
 			for ch := 0; ch < 6; ch++ {
-				var a, b, diff float64
-				for i := 2 * ch; i < len(got); i += 12 {
-					x, y := float64(int16(binary.LittleEndian.Uint16(got[i:]))), float64(int16(binary.LittleEndian.Uint16(want[i:])))
+				var a, b, diff, quant float64
+				for i := ch; i < len(got); i += 6 {
+					delta := float64(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) - float64(int16(binary.LittleEndian.Uint16(ref[2*i:])))
+					quant += delta * delta
+					x, y := float64(got[i]), float64(math.Float32frombits(binary.LittleEndian.Uint32(want[4*i:])))
 					a += x * x
 					b += y * y
 					diff += (x - y) * (x - y)
 				}
 				db := 10 * math.Log10(a/b)
-				t.Logf("channel %d: %.3f dB, SNR %.2f dB", ch, db, 10*math.Log10(b/diff))
-				if !(math.Abs(db) < 0.1 && 10*math.Log10(b/diff) > 40) {
+				rms := math.Sqrt(quant / float64(len(got)/6))
+				t.Logf("channel %d: %.3f dB, float SNR %.2f dB, S16 RMS %.3f LSB", ch, db, 10*math.Log10(b/diff), rms)
+				if !(math.Abs(db) < 0.1 && 10*math.Log10(b/diff) > 40 && rms <= 1) {
 					t.Error(ch, db)
 				}
 			}
