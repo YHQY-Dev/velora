@@ -1,8 +1,18 @@
-# Audio decoder measurements
+# Audio decoder benchmarks
 
-See [v1.4.0 measurements](../release/v1.4.0.md#measurements) for startup, decode, random access, peer comparisons and the scope of the Opus checks.
+Run the codec matrix from the repository root with FFmpeg on `PATH`:
 
-See [v1.3.0 measurements](../release/v1.3.0.md#measurements) for the local comparison and [native Linux results](../release/v1.3.0.md#native-linux-results) for amd64 and arm64, including where the scalar path was faster.
+```sh
+FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$' -benchmem ./tests
+```
+
+For focused comparisons see [audio](audio/README.md), [MP3](mp3/README.md) and [FLAC](flac/README.md). The [v2.0.0 report](../docs/release/v2.0.0.md#性能验证) compares AMD64 and ARM64 against v1.4.0.
+
+## Historical measurements
+
+See [v1.4.0 measurements](../docs/release/v1.4.0.md#measurements) for startup, decode, random access, peer comparisons and the scope of the Opus checks.
+
+See [v1.3.0 measurements](../docs/release/v1.3.0.md#measurements) for the local comparison and [native Linux results](../docs/release/v1.3.0.md#native-linux-results) for amd64 and arm64, including where the scalar path was faster.
 
 ## v1.2.0 vs v1.1.0
 
@@ -21,7 +31,7 @@ Windows amd64, i5-14600K, Go 1.27.0, CGO disabled. Median of five 300 ms runs pe
 The improvements are concentrated in seeking and allocation. Full Vorbis and ADTS decode were slower in this run; do not infer a general throughput gain. Opus skips packing but still reconstructs predictive state. A separate HE-AAC microbenchmark (`go test -bench Synthesis -benchtime=300ms -count=3 ./internal/aac/he`) went from 134 to 73 µs per QMF synthesis after sharing symmetric modulation terms. This compares two development implementations, not a v1.1.0 HE decoder.
 
 ```sh
-FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$/(ADTS|M4A|Opus|FLAC|MP3|Vorbis|OggFLAC)$/(Decode|ColdSeek)$' -benchmem -count=5 -benchtime=300ms .
+FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$/(ADTS|M4A|Opus|FLAC|MP3|Vorbis|OggFLAC)$/(Decode|ColdSeek)$' -benchmem -count=5 -benchtime=300ms ./tests
 ```
 
 ## v1.1.0 codec matrix
@@ -29,8 +39,8 @@ FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$/(AD
 ```sh
 export VELORA_VECTORS="$PWD/.git/vectors" FFMPEG=ffmpeg
 bash benchmarks/vectors.sh "$VELORA_VECTORS"
-go test -count=1 -v -run '^(TestCELLAR|TestCodecMatrix)$' .
-go test -run '^$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=3 .
+go test -count=1 -v -run '^(TestCELLAR|TestCodecMatrix)$' ./tests
+go test -run '^$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=3 ./tests
 ```
 
 The script verifies pinned SHA-256 hashes before installing external inputs. [IETF CELLAR](https://github.com/ietf-wg-cellar/flac-test-files) subset files 03, 45, 61, 63 and 64 exercise tiny blocks, unknown duration, predictor overflow and zero-width escapes through STREAMINFO PCM digest validation. The matrix compares FFmpeg file output to Velora (exact S16LE for lossless, ≥60 dB SNR for these lossy signals) and checks three seeks against uninterrupted decoding. WAVE, AIFF, AIFF-C, FLAC, MP3, Vorbis, Opus, ADTS, AAC/M4A, ALAC and WavPack use 2.56 s of generated 48 kHz stereo; APE uses the longer external recording described in the release notes. Compare throughput, not raw decode time, across different durations.
@@ -39,7 +49,7 @@ Decode includes open and drain, First includes open and the first read. ColdSeek
 
 ## P17–P19: resource use, latency and output comparisons
 
-Windows/amd64, i5-14600K, Go 1.27.0. Three alternating pairs against `d7cc53e` (`b3` = baseline, `end` = candidate), median `BenchmarkAudio/<format>/Velora/Full -cpu=1 -benchtime=300ms`. Each operation includes the input wrapper, signature detection, open and complete decode of the same 30 s synthetic stereo stream; output storage is reused. [Runs](../../benchmarks/audio/results/p19/paired.txt) · [Detailed metrics](../../benchmarks/audio/results/p19/default.md) · [purego](../../benchmarks/audio/results/p19/purego.md) · [Reproduce](../../benchmarks/audio/README.md#resource-reports).
+Windows/amd64, i5-14600K, Go 1.27.0. Three alternating pairs against `d7cc53e` (`b3` = baseline, `end` = candidate), median `BenchmarkAudio/<format>/Velora/Full -cpu=1 -benchtime=300ms`. Each operation includes the input wrapper, signature detection, open and complete decode of the same 30 s synthetic stereo stream; output storage is reused. [Runs](audio/results/p19/paired.txt) · [Detailed metrics](audio/results/p19/default.md) · [purego](audio/results/p19/purego.md) · [Reproduce](audio/README.md#resource-reports).
 
 | Format | Allocations before → after | Heap bytes before → after | Wall ms before → after |
 |---|---:|---:|---:|
@@ -64,11 +74,11 @@ A separate 10 ms paced trial during development (before the final FLAC buffer re
 
 ### Why Opus reference output matters
 
-On excerpt 11, 395 of 406 frames with a central-region error over 5 S16 units also hit full scale. We compared the same Velora PCM against two FFmpeg/libopus paths: native integer output (soft clipping) and `-request_sample_fmt flt` followed by saturated S16 conversion. The latter matches Velora's conversion policy. Excerpt 11 measured **34.87 vs 80.23 dB**, peak **3,818 vs 139**. This is a change of reference, not a decoder accuracy gain. Across [all 11 excerpts](../../benchmarks/audio/results/p19/opus.csv), median SNR was 56.24 vs 83.52 dB; the aligned comparison still ranged from 75.89 to 86.07 dB and peaked at 141 units. Both measurements remain visible. Neither is a conformance test.
+On excerpt 11, 395 of 406 frames with a central-region error over 5 S16 units also hit full scale. We compared the same Velora PCM against two FFmpeg/libopus paths: native integer output (soft clipping) and `-request_sample_fmt flt` followed by saturated S16 conversion. The latter matches Velora's conversion policy. Excerpt 11 measured **34.87 vs 80.23 dB**, peak **3,818 vs 139**. This is a change of reference, not a decoder accuracy gain. Across [all 11 excerpts](audio/results/p19/opus.csv), median SNR was 56.24 vs 83.52 dB; the aligned comparison still ranged from 75.89 to 86.07 dB and peaked at 141 units. Both measurements remain visible. Neither is a conformance test.
 
 ## P14–P16: Opus accuracy, decode speed and indexed seeks
 
-Windows/amd64, i5-14600K, Go 1.27.0, against `6a9a46b`. Five alternating pairs of `BenchmarkStream/Stereo -cpu=1 -benchtime=250ms`, median ms per entire non-seekable stream. Same 30 s synthetic inputs and two full-length external FLAC songs as P13. [Raw timings and Opus errors](../../benchmarks/audio/results/p14-p16.txt).
+Windows/amd64, i5-14600K, Go 1.27.0, against `6a9a46b`. Five alternating pairs of `BenchmarkStream/Stereo -cpu=1 -benchtime=250ms`, median ms per entire non-seekable stream. Same 30 s synthetic inputs and two full-length external FLAC songs as P13. [Raw timings and Opus errors](audio/results/p14-p16.txt).
 
 | Format | Before | After | Time saved |
 |---|---:|---:|---:|
@@ -88,7 +98,7 @@ AAC decodes whole bands with 13-bit spectral prefixes and signed inverse quantiz
 | ADTS AAC-LC | 10.354 | 0.370 | 178,096 → 24 B |
 | Opus | 40.962 | 0.099 | 382,354 → 56 B |
 
-The [index](../reference/containers.md#exact-seek-cost) trades retained decoder history for less replay. These per-seek figures exclude the retained states. `TestCheckpointFFmpeg` compares partial reads across repeated seeks against sequential PCM, including M4A edits. `TestOpusLongStream` exercises five minutes of synthetic packets, index thinning and truncated final pages.
+The [index](../docs/api.md#positioning) trades retained decoder history for less replay. These per-seek figures exclude the retained states. `TestCheckpointFFmpeg` compares partial reads across repeated seeks against sequential PCM, including M4A edits. `TestOpusLongStream` exercises five minutes of synthetic packets, index thinning and truncated final pages.
 
 ### Opus verification
 
@@ -98,7 +108,7 @@ The [previous native ARM64 run](https://github.com/YHQY-Dev/velora/actions/runs/
 
 ## P11–P13: native kernels and multi-format decoding
 
-Windows/amd64, i5-14600K, Go 1.27.0. Median ms per complete decode; five pairs alternating order against `816c7b7`, `BenchmarkStream -cpu=1 -benchtime=200ms`. Inputs: the 30 s synthetic streams used by the codec benchmarks and the same two **full-length** external 24-bit stereo FLAC tracks described below. The FLAC rows are different songs, not controlled sample-rate comparisons. In the [raw paired timings](../../benchmarks/audio/results/paired.txt) `base` is `816c7b7`, `final` is this change, and the FLAC `Mono` slot was repurposed for the 96 kHz stereo track. See [peer comparisons, first reads, seeks and accuracy](../../benchmarks/audio/README.md) for a separate, auto-detected workload.
+Windows/amd64, i5-14600K, Go 1.27.0. Median ms per complete decode; five pairs alternating order against `816c7b7`, `BenchmarkStream -cpu=1 -benchtime=200ms`. Inputs: the 30 s synthetic streams used by the codec benchmarks and the same two **full-length** external 24-bit stereo FLAC tracks described below. The FLAC rows are different songs, not controlled sample-rate comparisons. In the [raw paired timings](audio/results/paired.txt) `base` is `816c7b7`, `final` is this change, and the FLAC `Mono` slot was repurposed for the 96 kHz stereo track. See [peer comparisons, first reads, seeks and accuracy](audio/README.md) for a separate, auto-detected workload.
 
 | Input | Before | After | Time saved | Target (ms) |
 |---|---:|---:|---:|---:|
@@ -125,7 +135,7 @@ Windows/amd64, i5-14600K, Go 1.27.0, `-cpu=1`. Median milliseconds per stream; l
 | 11 music excerpts, 30 s each, median | 15.122 | 12.384 | 10.466 | −30.8% | −15.5% |
 | Full stereo song, 9,584,893 bytes | 144.936 | 106.841 | 94.801 | −34.6% | −11.3% |
 
-The [synthetic commands](../../benchmarks/mp3/README.md#reproduce) use FFmpeg and libmp3lame. Music excerpts used seconds 30–60 of 11 external FLAC files, encoded in memory at 44.1 kHz stereo, 192 kb/s, without Xing or ID3v2. Each decoder returned 2,649,600 samples per excerpt. P10 took 10.153–11.177 ms and beat the fork on all 11. The 11 ms goal applies to the median, not every track. The full-song median is close to the 95 ms target and can cross it between runs. No music files are distributed.
+The [synthetic commands](mp3/README.md#reproduce) use FFmpeg and libmp3lame. Music excerpts used seconds 30–60 of 11 external FLAC files, encoded in memory at 44.1 kHz stereo, 192 kb/s, without Xing or ID3v2. Each decoder returned 2,649,600 samples per excerpt. P10 took 10.153–11.177 ms and beat the fork on all 11. The 11 ms goal applies to the median, not every track. The full-song median is close to the 95 ms target and can cross it between runs. No music files are distributed.
 
 The fork expands mono to stereo and does not apply the same gapless trimming (21,134,592 samples vs Velora's 21,128,792 on the full song). These are native S16 API timings, not claims of identical output across projects. Velora's PCM matched `3aa5b4b` byte for byte on the two synthetic inputs, all 11 excerpts and the song. P10 uses BMI1/BMI2 prefix plans and AVX2/FMA when supported. The 29 primary plans use 464 KiB in total, plus secondary tables and a 16 KiB pair-value table. Shared initialization is excluded from per-stream allocations (41,024 B, 3 allocations for the synthetic streams). These figures do not predict ARM64 performance.
 
