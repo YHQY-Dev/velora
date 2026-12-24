@@ -137,7 +137,7 @@ func (r *reader) mp4(pos, end int64, level int) error {
 			e = r.mp4(start+4, limit, 3)
 		case level == 3 && kind == "ilst":
 			e = r.mp4(start, limit, 4)
-		case level == 4 && appleKeys[kind] != "":
+		case level == 4 && appleKeys[kind] != "" && !(r.SkipPictures && kind == "covr") && !(r.SkipLyrics && appleKeys[kind] == "LYRICS"):
 			var b []byte
 			b, e = r.at(start, limit-start)
 			if e == nil {
@@ -169,6 +169,16 @@ func (r *reader) apple(key string, b []byte) error {
 			}
 		case "data":
 			p = b[8:n]
+			if key == "COVER" {
+				if len(p) < 8 {
+					return ErrInvalid
+				}
+				if r.items <= 0 {
+					return ErrLimit
+				}
+				r.items--
+				r.picture(map[uint32]string{13: "image/jpeg", 14: "image/png"}[be.Uint32(p)], p[8:], true)
+			}
 		}
 		b = b[n:]
 	}
@@ -188,7 +198,7 @@ func (r *reader) apple(key string, b []byte) error {
 		}
 		r.set(key, v)
 	case "COVER":
-		r.picture(map[uint32]string{13: "image/jpeg", 14: "image/png"}[kind], p, true)
+		return nil
 	case "CUSTOM":
 		r.set(name, string(p))
 	default:

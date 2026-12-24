@@ -59,6 +59,9 @@ func (r *reader) ape(end int64) error {
 			v, _, _ = bytes.Cut(v, []byte{0})
 			r.set(key, string(v))
 		case 1:
+			if r.SkipPictures {
+				continue
+			}
 			front := strings.EqualFold(key, "Cover Art (Front)")
 			if front || strings.EqualFold(key, "Cover Art (Back)") {
 				_, img, ok := bytes.Cut(v, []byte{0})

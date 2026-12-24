@@ -100,6 +100,9 @@ func (r *reader) id3(h, b []byte) error {
 		}
 		p := b[:size]
 		b = b[size:]
+		if r.SkipChapters && id == "CHAP" || r.SkipPictures && (id == "APIC" || id == "PIC") || r.SkipLyrics && (id == "SYLT" || id == "SLT" || id == "ULT" || id == "USLT") {
+			continue
+		}
 		if v == 3 && mode&0xe0 != 0 || v == 4 && mode&0x4c != 0 {
 			continue
 		}

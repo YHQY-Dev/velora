@@ -21,6 +21,8 @@ var le = binary.LittleEndian
 // Tags contains the first nonempty value of each field. Track and Disc retain
 // totals such as 3/12. Cover contains encoded bytes, never decoded pixels.
 type Tags struct {
+	Pictures                                                                     []Picture
+	CueSheet                                                                     string
 	Title, Artist, Album, AlbumArtist, Track, Disc, Date, Genre, Lyrics, Comment string
 	Cover                                                                        []byte
 	CoverMIME                                                                    string
@@ -32,8 +34,18 @@ type Tags struct {
 // ReplayGain preserves the original text, including dB units and absent fields.
 type ReplayGain struct{ TrackGain, AlbumGain, TrackPeak, AlbumPeak string }
 
+// Picture holds one encoded attachment in tag order. Cover aliases the preferred picture.
+type Picture struct {
+	MIME  string
+	Data  []byte
+	Front bool
+}
+
+// Options controls optional metadata. A zero value preserves Read behavior.
+type Options struct{ SkipPictures, AllPictures, SkipLyrics, SkipChapters bool }
 type reader struct {
 	Tags
+	Options
 	src           io.ReadSeeker
 	size          int64
 	budget, items int
@@ -42,7 +54,14 @@ type reader struct {
 
 // Read scans a complete seekable file from byte zero, restoring its cursor
 // even on failure. An untagged supported file returns empty Tags.
-func Read(src io.ReadSeeker) (tags Tags, err error) {
+func Read(src io.ReadSeeker) (Tags, error) { return ReadWithOptions(src, Options{}) }
+
+// ReadWithOptions restores the caller's position. SkipPictures bypasses standalone
+// FLAC and MP4 image blocks; inline attachments may still require reading the tag.
+func ReadWithOptions(src io.ReadSeeker, opt Options) (tags Tags, err error) {
+	if src == nil || opt.SkipPictures && opt.AllPictures {
+		return tags, ErrInvalid
+	}
 	pos, e := src.Seek(0, io.SeekCurrent)
 	if e != nil {
 		return tags, e
@@ -57,7 +76,7 @@ func Read(src io.ReadSeeker) (tags Tags, err error) {
 	if e != nil {
 		return tags, e
 	}
-	r := reader{src: src, size: size, budget: maxBytes, items: 65536}
+	r := reader{Options: opt, src: src, size: size, budget: maxBytes, items: 65536}
 	if e = r.scan(); e != nil {
 		return tags, e
 	}
@@ -159,7 +178,12 @@ func (r *reader) set(key, value string) {
 		p = &r.Date
 	case "GENRE":
 		p = &r.Genre
+	case "CUESHEET":
+		p = &r.CueSheet
 	case "LYRICS", "UNSYNCEDLYRICS":
+		if r.SkipLyrics {
+			return
+		}
 		p = &r.Lyrics
 	case "COMMENT", "DESCRIPTION":
 		p = &r.Comment
@@ -179,10 +203,21 @@ func (r *reader) set(key, value string) {
 	}
 }
 func (r *reader) picture(mime string, b []byte, front bool) {
-	if len(b) == 0 || mime == "-->" || len(r.Cover) > 0 && (!front || r.front) {
+	if r.SkipPictures || len(b) == 0 || mime == "-->" {
 		return
 	}
-	r.Cover = bytes.Clone(b)
+	prefer := len(r.Cover) == 0 || front && !r.front
+	if !prefer && !r.AllPictures {
+		return
+	}
+	data := bytes.Clone(b)
+	if r.AllPictures {
+		r.Pictures = append(r.Pictures, Picture{mime, data, front})
+	}
+	if !prefer {
+		return
+	}
+	r.Cover = data
 	r.CoverMIME = mime
 	r.front = front
 }

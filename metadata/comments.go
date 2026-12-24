@@ -21,7 +21,7 @@ func (r *reader) flac() error {
 			return io.ErrUnexpectedEOF
 		}
 		kind := h[0] & 127
-		if kind == 4 || kind == 6 {
+		if kind == 4 || kind == 6 && !r.SkipPictures {
 			p, e := r.at(pos, n)
 			if e != nil {
 				return e
@@ -126,6 +126,9 @@ func (r *reader) comments(b []byte) error {
 			continue
 		}
 		key := strings.ToUpper(string(k))
+		if r.SkipPictures && (key == "COVERART" || key == "COVERARTMIME" || key == "METADATA_BLOCK_PICTURE") {
+			continue
+		}
 		switch key {
 		case "COVERARTMIME":
 			if mime == "" {
@@ -149,7 +152,7 @@ func (r *reader) comments(b []byte) error {
 	}
 	// Prefer typed FLAC pictures over the older untyped Vorbis pair,
 	// regardless of comment order.
-	if len(legacy) > 0 && len(r.Cover) == 0 {
+	if len(legacy) > 0 && (len(r.Cover) == 0 || r.AllPictures) {
 		raw, e := base64.StdEncoding.DecodeString(string(legacy))
 		if e != nil {
 			return ErrInvalid
