@@ -92,6 +92,28 @@ func detect(src io.Reader, o options) (Decoder, error) {
 	}
 	input.prefix, input.tail = magic, src
 	switch string(magic[:]) {
+	case "DSD ", "FRM8", "\x1a\x45\xdf\xa3":
+		file, ok := src.(io.ReaderAt)
+		s, pos := seekOrigin(src)
+		if !ok || s == nil || pos < 4 {
+			return nil, ErrUnknownFormat
+		}
+		end, e := s.Seek(0, io.SeekEnd)
+		if e != nil {
+			return nil, e
+		}
+		size := end - pos + 4
+		section := io.NewSectionReader(file, pos-4, size)
+		if magic[0] != 0x1a {
+			return OpenDSD(section, size)
+		}
+		return OpenWebM(section, size)
+	case "tBaK":
+		return openTAK(input, original, 4)
+	case "MPCK":
+		return openMusepack(input, original, 4)
+	case "TTA1":
+		return openTTA(input, original)
 	case "MAC ":
 		return openAPE(input, original, 4)
 	case "wvpk":

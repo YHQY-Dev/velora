@@ -199,6 +199,9 @@ func TestFLACCorruption(t *testing.T) {
 	}
 }
 func FuzzOpen(f *testing.F) {
+	for _, magic := range []string{"tBaK", "MPCK", "TTA1", "DSD ", "FRM8", "caff", ".snd", "riff", "\x1a\x45\xdf\xa3"} {
+		f.Add(append([]byte(magic), make([]byte, 64)...))
+	}
 	f.Add(tinyAPE())
 	f.Add(silentWV())
 	f.Add(silentVorbis())

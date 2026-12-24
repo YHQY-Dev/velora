@@ -105,7 +105,14 @@ func Open(src io.Reader, opts ...Option) (Decoder, error) {
 		} else {
 			x.index.configure(o, 64, 16384, x.Format())
 		}
+	case dsdDecoder:
+		if o.policy == SeekDisabled {
+			return struct{ Decoder }{d}, nil
+		}
 	case *seekOgg:
+		if o.policy == SeekDisabled {
+			return x.oggStream, nil
+		}
 		x.options = o
 		x.limitHistory()
 	}
