@@ -11,18 +11,19 @@ import (
 // Decoder consumes one mapping-family-zero Ogg link. Position includes
 // encoder lookahead: both pre-skip and EOS granules use the 48 kHz clock.
 type Decoder struct {
-	src       *packets.Opus
-	speech    speech
-	transform transform
-	position  int64
-	first     bool
-	gain      float64
-	mode      int
-	frames    [48][]byte
-	inline    [960 * 2 * 2]byte // 20 ms of stereo S16 without a separate allocation
-	pcm       []byte
-	floating  bool
-	pending   []byte
+	src        *packets.Opus
+	speech     speech
+	transform  transform
+	position   int64
+	first      bool
+	finalRange uint32 // RFC 6716 test-vector entropy state of the last frame
+	gain       float64
+	mode       int
+	frames     [48][]byte
+	inline     [960 * 2 * 2]byte // 20 ms of stereo S16 without a separate allocation
+	pcm        []byte
+	floating   bool
+	pending    []byte
 }
 
 func New(src *packets.Opus) *Decoder {
@@ -161,6 +162,14 @@ func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, d
 		}
 	}
 	for j, f := range frames {
+		// CELT-only frames have no SILK or transition output to mix. Keep
+		// the transform state but avoid clearing a 46 KiB PCM buffer per frame.
+		if discard != nil && toc>>3 >= 16 {
+			if err := d.frame(f, toc>>3, coded, n, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		var out [2][2880]float64
 		if err := d.frame(f, toc>>3, coded, n, &out); err != nil {
 			return err
@@ -209,6 +218,7 @@ func (d *Decoder) transition(data []byte, cfg, ch, n int, leading bool, out *[2]
 	r := NewRange(data)
 	bw := [8]int{17, 17, 21, 21, 21, 21, 25, 29}[cfg/2]
 	d.transform.decode(&r, bw, ch, 240, &y)
+	d.finalRange ^= r.span
 	for c := 0; c < ch; c++ {
 		start := n - 120
 		if leading {
@@ -225,6 +235,7 @@ func (d *Decoder) transition(data []byte, cfg, ch, n int, leading bool, out *[2]
 	}
 }
 func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) error {
+	d.finalRange = 0
 	if len(f) < 2 {
 		return nil
 	}
@@ -278,6 +289,7 @@ func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) erro
 		d.transition(extra, config, ch, n, false, out)
 		d.mode = 3
 	}
+	d.finalRange ^= r.span
 	// SILK-only packets may omit trailing zero octets. Only CELT has
 	// a backwards raw-bit stream whose budget must not be exceeded.
 	if r.bad || config >= 12 && r.Invalid() {

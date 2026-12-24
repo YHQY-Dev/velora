@@ -29,7 +29,7 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 		lm = 0
 	}
 	n := 120 << lm
-	blocks := len(y) / n
+	blocks := len(x) / n
 	if s.plans[lm] == nil {
 		s.plans = mdct.CELTPlans()
 	}
@@ -55,12 +55,21 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 	// A disabled pitch filter needs neither delay-line lookups nor
 	// crossfade evaluation. The delay history is still updated below.
 	plain := s.current.gain == 0 && s.prev.gain == 0 && l.filter.gain == 0
-	if plain {
+	if plain && y == nil {
+		for _, v := range data[1024 : 1024+len(x)] {
+			memory = v + .850006103515625*memory
+		}
+	} else if plain {
 		for j, v := range data[1024 : 1024+len(y)] {
 			memory = v + .850006103515625*memory
 			y[j] += memory
 		}
 	} else {
+		// Pitch filtering is recursive, even for discarded output.
+		var scratch [960]float64
+		if y == nil {
+			y = scratch[:len(x)]
+		}
 		// The two 120-sample crossfades precede a constant filter.
 		end := len(y)
 		if end > 240 {
@@ -100,7 +109,7 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 		}
 	}
 	s.memory[c] = memory
-	copy(s.past[c][:], data[len(y):])
+	copy(s.past[c][:], data[len(x):])
 }
 
 // RFC 6716 §4.3.5: inject low-level noise only into empty short
@@ -176,7 +185,11 @@ func (s *transform) decode(r *Range, config, ch, n int, out *[2][2880]float64) {
 				x[c][k] *= g
 			}
 		}
-		s.synthesize(&l, c, x[c][:n], out[c][:n])
+		var dst []float64
+		if out != nil {
+			dst = out[c][:n]
+		}
+		s.synthesize(&l, c, x[c][:n], dst)
 	}
 	if ch == 1 {
 		s.energy[1] = s.energy[0]
