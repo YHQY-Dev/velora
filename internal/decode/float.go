@@ -126,11 +126,7 @@ func (d *floatStream) Read(out []float32) (int, error) {
 	case 2:
 		pcm.Float16(out, b)
 	case 3:
-		for i := range out {
-			p := b[3*i:]
-			v := int32(p[0])<<8 | int32(p[1])<<16 | int32(p[2])<<24
-			out[i] = float32(v) / 2147483648
-		}
+		pcm.Float24(out, b)
 	case 4:
 		if d.native {
 			for i := range out {
