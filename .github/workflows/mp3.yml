@@ -9,7 +9,7 @@ on:
     inputs:
       baseline:
         description: Comparison commit or tag
-        default: 3f77e9b8901e0c845fcf270b082b7b8836a40449
+        default: v1.4.0
         required: true
 permissions:
   contents: read
@@ -48,18 +48,18 @@ jobs:
         env:
           VELORA_VECTORS: ${{ runner.temp }}/vectors
         run: |
-          WAVPACK=wavpack go test -run '^(TestWavPackPresets|TestHybrid|TestWavPackFloat)$' -count=1 .
+          WAVPACK=wavpack go test -run '^(TestWavPackPresets|TestHybrid|TestWavPackFloat)$' -count=1 ./tests
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
-          go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 . | tee ../results/matrix.txt
-          go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub)$' -count=1 .
-          go test -v -run '^TestRangeScrub$' -count=1 . | tee ../results/ranges.txt
-          go test -run '^$' -cpu=1 -bench '^BenchmarkCodecMatrix$/(ADTS|Vorbis|Opus|ALAC|WavPack|M4A)$/First$' -benchmem -benchtime=250ms -count=5 . | tee ../results/startup.txt
+          go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 ./tests | tee ../results/matrix.txt
+          go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -count=1 ./tests
+          go test -v -run '^TestRangeScrub$' -count=1 ./tests | tee ../results/ranges.txt
+          go test -run '^$' -cpu=1 -bench '^BenchmarkCodecMatrix$/(ADTS|Vorbis|Opus|ALAC|WavPack|M4A)$/First$' -benchmem -benchtime=250ms -count=5 ./tests | tee ../results/startup.txt
           go test -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap.txt
           go test -tags purego -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap-scalar.txt
           go test -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
           go test -tags purego -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
-          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A)$' -count=1 .
+          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A)$' -count=1 ./tests
       - name: Native and scalar checks
         if: matrix.lane == 'checks'
         working-directory: candidate
@@ -83,8 +83,8 @@ jobs:
           go test ./internal/alac -run '^$' -fuzz '^FuzzElement$' -fuzztime=15s -parallel=2
           go test ./internal/aac -run '^$' -fuzz '^FuzzAccessUnit$' -fuzztime=20s -parallel=2
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
-          go test . -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
-          go test . -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2
+          go test ./tests -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
+          go test ./tests -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2
           go test ./metadata -run '^$' -fuzz '^FuzzRead$' -fuzztime=15s -parallel=2
           go test ./internal/webm -run '^$' -fuzz '^FuzzLace$' -fuzztime=15s -parallel=2
       - name: Concurrent stream race checks
@@ -129,7 +129,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('baseline/internal/opus/decoder.go') != '' }}
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/opus Opus
       - name: Compare AAC when the baseline supports it
-        if: ${{ !cancelled() && hashFiles('baseline/aac.go') != '' }}
+        if: ${{ !cancelled() && hashFiles('baseline/aac.go', 'baseline/internal/decode/aac.go') != '' }}
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/aac AAC
       - uses: actions/upload-artifact@v4
         if: always() && (matrix.lane == 'matrix' || matrix.lane == 'performance')

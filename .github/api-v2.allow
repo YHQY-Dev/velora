@@ -1,0 +1,56 @@
+- Codec: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecAAC: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecALAC: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecAPE: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecDSD: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecFLAC: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecMP3: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecMusepack: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecOpus: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecPCM: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecTAK: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecTTA: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecVorbis: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- CodecWavPack: changed from Codec to github.com/YHQY-Dev/velora/v2/stream.Codec
+- Container: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerADTS: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerAIFC: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerAIFF: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerAPE: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerAU: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerCAF: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerDFF: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerDSF: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerFLAC: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerM4A: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerMP3: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerMusepack: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerOgg: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerTAK: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerTTA: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerWAVE: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerWavPack: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerWave64: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- ContainerWebM: changed from Container to github.com/YHQY-Dev/velora/v2/stream.Container
+- Decoder.Format: changed from func() PCMFormat to func() PCMFormat
+- Decoder.Info: changed from func() StreamInfo to func() StreamInfo
+- FloatDecoder.Info: changed from func() StreamInfo to func() StreamInfo
+- FloatMP3.Channels: removed
+- FloatMP3.Info: changed from func() StreamInfo to func() StreamInfo
+- FloatMP3.SampleRate: removed
+- Open: changed from func(io.Reader, ...Option) (Decoder, error) to func(io.Reader, ...Option) (Decoder, error)
+- OpenFloat32: changed from func(io.Reader, ...Option) (FloatDecoder, error) to func(io.Reader, ...Option) (FloatDecoder, error)
+- Option: changed from Option to github.com/YHQY-Dev/velora/v2/internal/decode.Option
+- PCMFormat: changed from PCMFormat to github.com/YHQY-Dev/velora/v2/stream.PCMFormat
+- SeekBalanced: changed from SeekPolicy to github.com/YHQY-Dev/velora/v2/internal/decode.SeekPolicy
+- SeekDisabled: changed from SeekPolicy to github.com/YHQY-Dev/velora/v2/internal/decode.SeekPolicy
+- SeekFast: changed from SeekPolicy to github.com/YHQY-Dev/velora/v2/internal/decode.SeekPolicy
+- SeekFrame: changed from func(interface{Info() StreamInfo}, int64) error to func(interface{Info() StreamInfo}, int64) error
+- SeekLowMemory: changed from SeekPolicy to github.com/YHQY-Dev/velora/v2/internal/decode.SeekPolicy
+- SeekPolicy: changed from SeekPolicy to github.com/YHQY-Dev/velora/v2/internal/decode.SeekPolicy
+- SeekableFloatMP3: removed
+- StreamInfo: changed from StreamInfo to github.com/YHQY-Dev/velora/v2/stream.Info
+- WithIndexBudget: changed from func(int) Option to func(int) Option
+- WithSeekPolicy: changed from func(SeekPolicy) Option to func(SeekPolicy) Option
+- ./metadata.ReplayGain.Scale: removed
+- package github.com/YHQY-Dev/velora/v2/playback: removed
