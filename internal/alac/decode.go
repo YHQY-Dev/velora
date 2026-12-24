@@ -128,13 +128,9 @@ func integrate(x []int64, width int) {
 	}
 }
 func sign(x int64) int64 {
-	if x < 0 {
-		return -1
-	}
-	if x > 0 {
-		return 1
-	}
-	return 0
+	// Predictor residuals change sign frequently. Arithmetic right shift
+	// supplies -1 for negatives, and the unsigned term distinguishes + from 0.
+	return x>>63 | int64(uint64(-x)>>63)
 }
 func (p *predictor) restore(x []int64, width int) {
 	if p.mode == 15 {

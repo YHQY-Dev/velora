@@ -98,9 +98,14 @@ func (r *Reader) Read(p []byte) (int, error) {
 		return 0, r.terminal
 	}
 	if len(r.pending) == 0 {
-		if err := r.next(); err != nil {
+		if err := r.decodeInto(p); err != nil {
 			r.terminal = err
 			return 0, err
+		}
+		if len(r.pending) <= len(p) {
+			n := len(r.pending)
+			r.pending = nil
+			return n, nil
 		}
 	}
 	n := copy(p, r.pending)
@@ -108,7 +113,11 @@ func (r *Reader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (r *Reader) next() error {
+func (r *Reader) next() error { return r.decodeInto(nil) }
+
+// Only use caller storage for whole, CRC-checked frames. Read clears the
+// temporary pending reference before returning to the caller.
+func (r *Reader) decodeInto(dst []byte) error {
 	if _, err := r.src.Peek(1); err != nil {
 		if err == io.EOF && (r.frames == 0 || r.total != 0 && r.decoded != r.total) {
 			return io.ErrUnexpectedEOF
@@ -128,7 +137,7 @@ func (r *Reader) next() error {
 	}
 	if r.samples == nil {
 		r.samples = make([]int64, r.maxBlock*r.Channels)
-		r.pcm = make([]byte, len(r.samples)*r.Bytes())
+
 	}
 	for c := 0; c < r.Channels; c++ {
 		width := r.Depth
@@ -149,7 +158,14 @@ func (r *Reader) next() error {
 	if b.crc != 0 {
 		return ErrInvalid
 	}
-	if err := r.interleave(n, layout); err != nil {
+	size := n * r.Channels * r.Bytes()
+	if len(dst) < size {
+		if r.pcm == nil {
+			r.pcm = make([]byte, len(r.samples)*r.Bytes())
+		}
+		dst = r.pcm
+	}
+	if err := r.pack(dst[:size], n, layout); err != nil {
 		return err
 	}
 	if r.index != nil {
@@ -158,7 +174,7 @@ func (r *Reader) next() error {
 	r.decoded += uint64(n)
 	r.frames++
 	r.short = n < r.minBlock || (!r.variable && n < r.maxBlock)
-	r.pending = r.pcm[:n*r.Channels*r.Bytes()]
+	r.pending = dst[:size]
 	return nil
 }
 
@@ -167,10 +183,11 @@ func (r *Reader) next() error {
 func (r *Reader) Bytes() int  { return (r.Depth + 7) / 8 }
 func (r *Reader) DigestMode() { r.raw = true }
 
-func (r *Reader) interleave(n, layout int) error {
+func (r *Reader) interleave(n, layout int) error { return r.pack(r.pcm, n, layout) }
+func (r *Reader) pack(output []byte, n, layout int) error {
 	// Mono S16 needs neither channel interleaving nor bit-depth padding.
 	if r.Channels == 1 && r.Depth == 16 {
-		dst := r.pcm[:2*n]
+		dst := output[:2*n]
 		for i, v := range r.samples[:n] {
 			if int64(int16(v)) != v {
 				return ErrInvalid
@@ -182,7 +199,7 @@ func (r *Reader) interleave(n, layout int) error {
 	start := 0
 	if r.Channels == 2 && r.Depth%8 == 0 && !(r.raw && r.Depth == 8) {
 		var err error
-		start, err = packStereo(r.pcm, r.samples[:n], r.samples[n:2*n], r.Depth, layout)
+		start, err = packStereo(output, r.samples[:n], r.samples[n:2*n], r.Depth, layout)
 		if err != nil {
 			return err
 		}
@@ -214,7 +231,7 @@ func (r *Reader) interleave(n, layout int) error {
 				}
 			}
 			for shift := 0; shift < r.Depth; shift += 8 {
-				r.pcm[pos] = byte(v >> shift)
+				output[pos] = byte(v >> shift)
 				pos++
 			}
 		}

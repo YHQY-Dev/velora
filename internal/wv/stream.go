@@ -33,6 +33,26 @@ type Stream struct {
 	index                    *blockIndex
 }
 
+// Inspect reads only the common mono/stereo block header. Nonstandard
+// sample rates and channel groups need metadata from the full parser.
+func Inspect(src io.Reader) (s Stream, ok bool, err error) {
+	s.src = src
+	if err = s.readHeader(); err != nil {
+		return
+	}
+	flags := le.Uint32(s.header[24:])
+	s.Rate = rates[flags>>23&15]
+	if flags&0x1800 != 0x1800 || s.Rate == 0 {
+		return
+	}
+	s.Depth = 8 * (1 + int(flags&3))
+	s.Channels = 2
+	if flags&4 != 0 {
+		s.Channels = 1
+	}
+	ok = true
+	return
+}
 func Open(src io.Reader) (*Stream, error) {
 	s := &Stream{src: src}
 	if err := s.next(); err != nil {
@@ -310,6 +330,7 @@ func (b *block) parse(p []byte, rate *int) error {
 func (b *block) decode(dst []byte, ch, depth int) error {
 	crc, ext := ^uint32(0), ^uint32(0)
 	shift := b.flags >> 13 & 31
+	plainStereo := depth == 16 && b.channels == 2 && b.flags&8 == 0 && shift == 0 && b.extra == [4]byte{}
 	for i := 0; i < b.n; i++ {
 		var x [2]int32
 		for c := 0; c < b.channels; c++ {
@@ -325,6 +346,12 @@ func (b *block) decode(dst []byte, ch, depth int) error {
 				b.filters[j].run(&x, i, b.channels)
 			}
 			b.stereo(&x)
+		}
+		if plainStereo {
+			crc = 9*crc + 3*uint32(x[0]) + uint32(x[1])
+			le.PutUint32(dst, uint32(uint16(x[0]))|uint32(x[1])<<16)
+			dst = dst[4:]
+			continue
 		}
 		for c := 0; c < b.channels; c++ {
 			crc = 3*crc + uint32(x[c])

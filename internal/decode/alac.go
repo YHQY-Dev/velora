@@ -9,21 +9,22 @@ import (
 const CodecALAC Codec = "alac"
 
 type losslessTrack struct {
-	original, cur packets.Audio
-	work          []int64
-	buf, pending  []byte
-	frame, left   int64
-	err           error
+	cur          packets.Audio
+	rewind       func()
+	work         []int64
+	buf, pending []byte
+	frame, left  int64
+	err          error
 }
 
 func (d *losslessTrack) Format() PCMFormat {
-	return PCMFormat{SampleRate: d.original.SampleRate, Channels: d.original.Channels, BitsPerSample: d.original.ALAC.Depth}
+	return PCMFormat{SampleRate: d.cur.SampleRate, Channels: d.cur.Channels, BitsPerSample: d.cur.ALAC.Depth}
 }
 func (d *losslessTrack) Info() StreamInfo {
 	f := d.Format()
-	s := info(CodecALAC, ContainerM4A, f, d.original.Frames)
-	s.TrimStart = d.original.Priming
-	s.TrimEnd = d.original.ALAC.Samples - s.TrimStart - s.TotalFrames
+	s := info(CodecALAC, ContainerM4A, f, d.cur.Frames)
+	s.TrimStart = d.cur.Priming
+	s.TrimEnd = d.cur.ALAC.Samples - s.TrimStart - s.TotalFrames
 	return s
 }
 func openLossless(p *packets.Audio) (Decoder, error) {
@@ -32,17 +33,19 @@ func openLossless(p *packets.Audio) (Decoder, error) {
 	if p.Channels > 2 {
 		scratch = 2 * p.ALAC.Block
 	}
-	d := &losslessTrack{original: *p, work: make([]int64, scratch), buf: make([]byte, n*(p.ALAC.Depth/8))}
+	d := &losslessTrack{cur: *p, work: make([]int64, scratch)}
+	// Restore only the packet table cursor, retaining the allocated read window.
+	d.rewind = d.cur.Checkpoint()
 	d.seek(0)
 	return &positioned{Decoder: d, seek: d.seek}, nil
 }
 func (d *losslessTrack) seek(n int64) error {
-	if n < 0 || n > d.original.Frames {
+	if n < 0 || n > d.cur.Frames {
 		return ErrFrameRange
 	}
-	d.cur = d.original
-	d.frame = n + d.original.Priming
-	d.left = d.original.Frames - n
+	d.rewind()
+	d.frame = n + d.cur.Priming
+	d.left = d.cur.Frames - n
 	d.err = nil
 	d.pending = nil
 	d.cur.SkipBlocks(int(d.frame / int64(d.cur.ALAC.Block)))
@@ -66,9 +69,18 @@ func (d *losslessTrack) Read(p []byte) (int, error) {
 		if n > block {
 			n = block
 		}
+		width := int64(d.cur.Channels * a.Depth / 8)
+		dst := p
+		direct := off == 0 && int64(len(p)) >= n*width && n <= d.left
+		if !direct {
+			if d.buf == nil {
+				d.buf = make([]byte, block*width)
+			}
+			dst = d.buf
+		}
 		unit, e := d.cur.Next()
 		if e == nil {
-			e = alac.Decode(unit, d.buf, a, d.cur.Channels, int(n), d.work)
+			e = alac.Decode(unit, dst, a, d.cur.Channels, int(n), d.work)
 		}
 		if e != nil {
 			if e == io.EOF {
@@ -80,10 +92,12 @@ func (d *losslessTrack) Read(p []byte) (int, error) {
 		if n-off > d.left {
 			n = off + d.left
 		}
-		width := int64(d.cur.Channels * a.Depth / 8)
-		d.pending = d.buf[off*width : n*width]
 		d.frame += n - off
 		d.left -= n - off
+		if direct {
+			return int(n * width), nil
+		}
+		d.pending = d.buf[off*width : n*width]
 	}
 	n := copy(p, d.pending)
 	d.pending = d.pending[n:]
