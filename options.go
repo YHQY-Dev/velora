@@ -100,7 +100,11 @@ func Open(src io.Reader, opts ...Option) (Decoder, error) {
 		if o.policy == SeekDisabled {
 			return x.aacStream, nil
 		}
-		x.index.configure(o, 64, 16384, x.Format())
+		if x.he != nil {
+			x.index.configure(o, 4, 512<<10, x.Format())
+		} else {
+			x.index.configure(o, 64, 16384, x.Format())
+		}
 	case *seekOgg:
 		x.options = o
 		x.limitHistory()

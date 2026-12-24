@@ -26,15 +26,16 @@ func (d *seekAAC) Read(p []byte) (int, error) {
 			restoreCursor()
 			d.left = left
 			d.skip, d.pending, d.err = 0, nil, nil
+			d.prepared = false
 		})
 	}
 	return n, e
 }
 func (d *seekAAC) SeekFrame(n int64) error {
-	if n < 0 || n >= 1<<60 || d.source.Frames != 0 && n > d.source.Frames {
+	if n < 0 || n >= 1<<60 || d.source.Frames != 0 && n > d.Info().TotalFrames {
 		return ErrFrameRange
 	}
-	target := n * int64(d.Format().BitsPerSample/8*d.source.Channels)
+	target := n * int64(d.Format().BitsPerSample/8*d.Format().Channels)
 	if point := d.index.before(target); point != nil && (target < d.position || d.err != nil || point.position > d.position) {
 		if err := point.resume(d.s); err != nil {
 			return err
@@ -49,6 +50,40 @@ func (d *seekAAC) SeekFrame(n int64) error {
 			return err
 		}
 		d.position = 0
+	}
+	// Only the preceding LC unit contributes overlap to the target.
+	// Parse earlier spectra for exact noise history without doing IMDCT.
+	width := int64(d.Format().Channels * d.Format().BitsPerSample / 8)
+	if int64(len(d.pending)) <= target-d.position {
+		d.position += int64(len(d.pending))
+		d.pending = nil
+	}
+	for d.he == nil && len(d.pending) == 0 && (d.skip >= 2048 || target-d.position >= (2048-d.skip)*width) {
+		if !d.prepared {
+			unit, e := d.source.Next()
+			if e == io.EOF {
+				d.err = e
+				return ErrFrameRange
+			}
+			if e == nil {
+				e = d.codec.SkipLC(unit)
+			}
+			if e != nil {
+				d.err = e
+				return e
+			}
+		}
+		d.prepared = false
+		if d.skip >= 1024 {
+			d.skip -= 1024
+			continue
+		}
+		frames := 1024 - d.skip
+		d.skip = 0
+		d.position += frames * width
+		if d.left >= 0 {
+			d.left -= frames
+		}
 	}
 	_, err := io.CopyN(io.Discard, d, target-d.position)
 	if err == io.EOF {

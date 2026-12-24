@@ -24,6 +24,13 @@ func OpenFloat32(src io.Reader, opts ...Option) (FloatDecoder, error) {
 	if e != nil {
 		return nil, e
 	}
+	base := d
+	if s, ok := d.(*positioned); ok {
+		base = s.Decoder
+	}
+	if w, ok := base.(*waveReader); ok && w.fp != nil {
+		w.fp.native = true
+	}
 	switch x := d.(type) {
 	case mp3Stream:
 		x.r.EnableFloat()
@@ -37,16 +44,27 @@ func OpenFloat32(src io.Reader, opts ...Option) (FloatDecoder, error) {
 		x.enableFloat()
 		x.limitHistory()
 	case *aacStream:
-		x.floats = make([]byte, 4096*x.source.Channels)
+		x.enableFloat()
 	case *seekAAC:
-		x.floats = make([]byte, 4096*x.source.Channels)
+		x.enableFloat()
 		x.index.stride *= 2
 	}
 	f := &floatStream{src: d, width: d.Format().BitsPerSample / 8, native: d.Info().BitsPerSample == 0}
+	if w, ok := base.(*waveReader); ok && w.fp != nil {
+		f.native = true
+	}
 	if s, ok := d.(SeekableDecoder); ok {
 		return &seekSamples{f, s}, nil
 	}
 	return f, nil
+}
+
+func (d *aacStream) enableFloat() {
+	n := 4096 * d.source.Channels
+	if d.he != nil {
+		n = 16384
+	}
+	d.floats = make([]byte, n)
 }
 
 type floatStream struct {

@@ -51,6 +51,8 @@ type aacStream struct {
 	source     *packets.Audio
 	codec      *aac.Decoder
 	buf        [4096]byte
+	he         []byte
+	prepared   bool
 	floats     []byte
 	pending    []byte
 	skip, left int64
@@ -61,6 +63,9 @@ func (d *aacStream) Format() PCMFormat {
 	depth := 16
 	if d.floats != nil {
 		depth = 32
+	}
+	if d.he != nil {
+		return PCMFormat{2 * d.source.SampleRate, 2, depth}
 	}
 	return PCMFormat{d.source.SampleRate, d.source.Channels, depth}
 }
@@ -81,7 +86,22 @@ func (d *aacStream) init(p *packets.Audio) error {
 		p = d.source
 		c.Reset()
 	}
-	*d = aacStream{floats: d.floats, container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames}
+	unit, e := p.Next()
+	if e != nil {
+		return e
+	}
+	if e = c.Prepare(unit); e != nil {
+		return e
+	}
+	if d.codec != nil && (d.he != nil) != c.HE() {
+		return ErrInvalidAAC
+	}
+	*d = aacStream{floats: d.floats, container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames, prepared: true}
+	if c.HE() {
+		d.he = make([]byte, 8192)
+		d.skip *= 2
+		d.left *= 2
+	}
 	if d.left == 0 {
 		d.left = -1
 	}
@@ -98,7 +118,11 @@ func openAAC(p *packets.Audio, reset func() (*packets.Audio, error), s io.Seeker
 	if reset == nil {
 		return d, nil
 	}
-	return &seekAAC{aacStream: d, reset: reset, s: s}, nil
+	stream := &seekAAC{aacStream: d, reset: reset, s: s}
+	if d.he != nil {
+		stream.index.limit = 4
+	}
+	return stream, nil
 }
 func (d *aacStream) Read(p []byte) (int, error) {
 	if len(p) == 0 {
@@ -112,29 +136,41 @@ func (d *aacStream) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		dst := d.buf[:]
+		block := int64(1024)
+		if d.he != nil {
+			dst = d.he
+			block = 2048
+		}
 		if d.floats != nil {
 			dst = d.floats
 		}
-		unit, e := d.source.Next()
-		if e == nil {
-			e = d.codec.Render(unit, dst, d.floats != nil)
+		var e error
+		if d.prepared {
+			e = d.codec.Output(dst, d.floats != nil)
+			d.prepared = false
+		} else {
+			var unit []byte
+			unit, e = d.source.Next()
+			if e == nil {
+				e = d.codec.Render(unit, dst, d.floats != nil)
+			}
 		}
 		if e != nil {
 			d.err = e
 			return 0, e
 		}
-		if d.skip >= 1024 {
-			d.skip -= 1024
+		if d.skip >= block {
+			d.skip -= block
 			continue
 		}
-		n := 1024 - d.skip
+		n := block - d.skip
 		if d.left >= 0 {
 			if n > d.left {
 				n = d.left
 			}
 			d.left -= n
 		}
-		width := int64(d.source.Channels * d.Format().BitsPerSample / 8)
+		width := int64(d.Format().Channels * d.Format().BitsPerSample / 8)
 		d.pending = dst[d.skip*width : (d.skip+n)*width]
 		d.skip = 0
 	}

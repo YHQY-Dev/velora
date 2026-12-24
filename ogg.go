@@ -17,7 +17,7 @@ var (
 	ErrUnsupportedVorbis = vorbis.ErrUnsupported
 )
 
-// OpenOgg decodes sequential Vorbis or Opus links with the same PCM format.
+// OpenOgg decodes sequential Vorbis, Opus or FLAC links with the same PCM format.
 // Seekable inputs retain sparse page checkpoints for exact positioning.
 func OpenOgg(src io.Reader) (Decoder, error) {
 	s, pos := seekOrigin(src)
@@ -54,12 +54,18 @@ func readLink(src io.Reader) (*oggLink, error) {
 		if e != nil {
 			return nil, e
 		}
+		if m, ok := p.Mapping(); ok {
+			return &oggLink{opus.NewMulti(p, m), 48000, p.Channels}, nil
+		}
 		return &oggLink{opus.New(p), 48000, p.Channels}, nil
 	}
 	r := ogg.New(input)
 	p, err := r.Next()
 	if err != nil {
 		return nil, err
+	}
+	if len(p.Data) >= 5 && string(p.Data[:5]) == "\x7fFLAC" {
+		return flacLink(r, p.Data)
 	}
 	if len(p.Data) < 7 || string(p.Data[:7]) != "\x01vorbis" {
 		return nil, ErrUnsupportedOgg
@@ -84,10 +90,16 @@ func openOgg(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	return d, nil
 }
 func (d *oggStream) enableFloat() {
+	if _, ok := d.link.Reader.(*oggLossless); ok {
+		return
+	}
 	d.floating = true
 	d.link.Reader.(interface{ EnableFloat() }).EnableFloat()
 }
 func (d *oggStream) Format() PCMFormat {
+	if l, ok := d.link.Reader.(*oggLossless); ok {
+		return l.Format()
+	}
 	depth := 16
 	if d.floating {
 		depth = 32
@@ -114,7 +126,9 @@ func (d *oggStream) Read(p []byte) (int, error) {
 			d.err = e
 			break
 		}
-		if next.Rate != d.link.Rate || next.Channels != d.link.Channels {
+		oldFLAC, oldLossless := d.link.Reader.(*oggLossless)
+		newFLAC, newLossless := next.Reader.(*oggLossless)
+		if oldLossless != newLossless || oldLossless && oldFLAC.Format() != newFLAC.Format() || next.Rate != d.link.Rate || next.Channels != d.link.Channels {
 			d.err = ErrUnsupportedOgg
 			break
 		}
@@ -150,6 +164,9 @@ func (d *seekOgg) limitHistory() {
 	if _, ok := d.link.Reader.(*opus.Decoder); ok {
 		max, cost = 18, 24576
 	}
+	if _, ok := d.link.Reader.(*opus.Multi); ok {
+		max, cost = 4, 8*24576
+	}
 	if d.index.stride == 0 || d.index.limit == 0 || d.position == 0 {
 		d.index.configure(d.options, max, cost, d.Format())
 	}
@@ -163,7 +180,13 @@ func (d *seekOgg) Read(p []byte) (int, error) {
 		d.indexedLink = nil
 		d.limitHistory()
 	}
-	if n > 0 && err == nil && d.index.due(d.position, d.Format()) {
+	if n > 0 && err == nil {
+		d.recordPoint()
+	}
+	return n, err
+}
+func (d *seekOgg) recordPoint() {
+	if d.index.due(d.position, d.Format()) {
 		if restore := d.link.Reader.(interface{ Checkpoint() func() }).Checkpoint(); restore != nil {
 			if d.indexedLink != nil && d.indexedLink != d.link {
 				d.index = seekIndex{}
@@ -174,7 +197,6 @@ func (d *seekOgg) Read(p []byte) (int, error) {
 			d.index.add(d.position, d.s, restore)
 		}
 	}
-	return n, err
 }
 
 func (d *seekOgg) SeekFrame(frame int64) error {
@@ -206,6 +228,31 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 	}
 	if target == d.position {
 		return nil
+	}
+	if s, ok := d.link.Reader.(interface{ SkipPacket(int64) (int, error) }); ok && d.position%width == 0 {
+		for {
+			n, e := s.SkipPacket((target - d.position) / width)
+			if e == io.EOF {
+				break
+			}
+			if e != nil {
+				d.err = e
+				return e
+			}
+			if n == 0 {
+				break
+			}
+			d.position += int64(n) * width
+			d.recordPoint()
+		}
+	}
+	if v, ok := d.link.Reader.(*vorbis.Decoder); ok && d.position%width == 0 {
+		skipped, e := v.Skip((target - d.position) / width)
+		d.position += skipped * width
+		if e != nil {
+			d.err = e
+			return e
+		}
 	}
 	_, err := io.CopyN(io.Discard, d, target-d.position)
 	if err == io.EOF {

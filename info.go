@@ -68,23 +68,40 @@ func info(c Codec, k Container, f PCMFormat, n int64) StreamInfo {
 	}
 	return StreamInfo{c, k, f.SampleRate, f.Channels, depth, n}
 }
-func (d *waveReader) Info() StreamInfo { return info(CodecPCM, ContainerWAVE, d.Format(), d.frames) }
+func (d *waveReader) Info() StreamInfo {
+	f := d.Format()
+	if d.fp != nil {
+		f.BitsPerSample = d.fp.width * 8
+	}
+	return info(CodecPCM, ContainerWAVE, f, d.frames)
+}
 func (d flacStream) Info() StreamInfo {
-	return info(CodecFLAC, ContainerFLAC, d.Format(), d.r.TotalFrames())
+	f := d.Format()
+	f.BitsPerSample = d.r.Depth
+	return info(CodecFLAC, ContainerFLAC, f, d.r.TotalFrames())
 }
 func (d mp3Stream) Info() StreamInfo {
 	return info(CodecMP3, ContainerMP3, d.Format(), d.r.TotalFrames())
 }
 func (d floatMP3) Info() StreamInfo { return mp3Stream{d.r}.Info() }
 func (d *oggStream) Info() StreamInfo {
+	if fl, ok := d.link.Reader.(*oggLossless); ok {
+		f := d.Format()
+		f.BitsPerSample = fl.r.Depth
+		return info(CodecFLAC, ContainerOgg, f, -1)
+	}
 	c := CodecVorbis
-	if _, ok := d.link.Reader.(*opus.Decoder); ok {
+	switch d.link.Reader.(type) {
+	case *opus.Decoder, *opus.Multi:
 		c = CodecOpus
 	}
 	return info(c, ContainerOgg, d.Format(), -1)
 }
 func (d *aacStream) Info() StreamInfo {
 	n := d.source.Frames
+	if d.he != nil {
+		n *= 2
+	}
 	if n == 0 {
 		n = -1
 	}
