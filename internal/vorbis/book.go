@@ -2,6 +2,7 @@
 package vorbis
 
 import (
+	"encoding/binary"
 	"github.com/YHQY-Dev/velora/internal/fault"
 	"math"
 	"math/bits"
@@ -20,6 +21,11 @@ func (b *cursor) read(n int) int {
 	if n < 0 || n > 32 || b.pos+n > len(b.data)*8 {
 		b.bad = true
 		return 0
+	}
+	if i := b.pos >> 3; n <= 24 && i+4 <= len(b.data) {
+		v := binary.LittleEndian.Uint32(b.data[i:]) >> (b.pos & 7)
+		b.pos += n
+		return int(v & ((1 << n) - 1))
 	}
 	var v uint64
 	for i, j := b.pos>>3, 0; j < n+(b.pos&7); i, j = i+1, j+8 {

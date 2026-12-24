@@ -12,13 +12,9 @@ import (
 )
 
 type Decoder struct {
-	Rate, Channels            int
-	src                       ogg.Source
-	books                     []book
-	floors                    []floor
-	residues                  []residue
-	maps                      []mapping
-	modes                     []mode
+	Rate, Channels int
+	src            ogg.Source
+	configuration
 	half                      [2]int
 	plans                     [2]*mdct.Plan
 	win                       [2][]float64
@@ -81,7 +77,7 @@ func Open(src ogg.Source, id []byte) (*Decoder, error) {
 			return nil, ErrInvalid
 		}
 		if kind == 5 {
-			if err := d.setup(p.Data[7:]); err != nil {
+			if err := d.configure(p.Data[7:]); err != nil {
 				return nil, err
 			}
 		}
