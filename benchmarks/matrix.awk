@@ -9,6 +9,8 @@ BEGIN {
         limit[c "/ColdSeek"] = 160 * 1024
         limit[c "/WarmSeek"] = 16 * 1024
     }
+    # A 4096-frame stereo S16 block needs 16 KiB of PCM plus encoded data.
+    limit["WavPack/First"] = limit["WavPack/ColdSeek"] = 32 * 1024
 }
 /^BenchmarkCodecMatrix\// {
     key = $1

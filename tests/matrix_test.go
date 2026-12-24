@@ -59,7 +59,9 @@ func (c matrixCase) input(t testing.TB) (string, []byte) {
 			args = append(args, "-sample_fmt", "s16")
 		}
 		if c.encoder == "wavpack" {
-			args = append(args, "-sample_fmt", "s16p")
+			// FFmpeg versions differ in default WavPack block length. The
+			// first read must decode a whole block, so keep this workload fixed.
+			args = append(args, "-sample_fmt", "s16p", "-frame_size", "4096")
 		}
 		if c.encoder == "flac" || c.encoder == "alac" {
 			args = append(args, "-sample_fmt", map[string]string{"flac": "s16", "alac": "s16p"}[c.encoder])
@@ -69,6 +71,9 @@ func (c matrixCase) input(t testing.TB) (string, []byte) {
 	data, e := os.ReadFile(path)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if c.encoder == "wavpack" && (len(data) < 32 || binary.LittleEndian.Uint32(data[20:]) != 4096) {
+		t.Fatal("unexpected WavPack fixture block size; expected 4096 frames")
 	}
 	return path, data
 }
