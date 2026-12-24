@@ -55,8 +55,6 @@ func (b *bitReader) subframe(out []int64, width int) error {
 	return nil
 }
 
-var fixed = [5][4]int64{{}, {1}, {2, -1}, {3, -3, 1}, {4, -6, 4, -1}}
-
 func (b *bitReader) predict(out []int64, width, kind int) error {
 	order := kind - 8
 	if kind >= 32 {
@@ -70,9 +68,7 @@ func (b *bitReader) predict(out []int64, width, kind int) error {
 	}
 	var coeff [32]int64
 	var shift int64
-	if kind < 32 {
-		copy(coeff[:], fixed[order][:])
-	} else {
+	if kind >= 32 {
 		precision := int(b.take(4)) + 1
 		shift = b.signed(5)
 		if b.err != nil {
@@ -88,7 +84,56 @@ func (b *bitReader) predict(out []int64, width, kind int) error {
 	if err := b.residuals(out, order); err != nil {
 		return err
 	}
+	if kind < 32 {
+		return restoreFixed(out, order, width)
+	}
 	return restore(out, coeff[:order], uint(shift), width)
+}
+
+// Fixed predictors encode successive differences. Integrate them directly
+// rather than multiplying every sample by a row of Pascal's triangle.
+func restoreFixed(out []int64, order, width int) error {
+	if order == 0 {
+		for _, v := range out {
+			if !fits(v, width) {
+				return ErrInvalid
+			}
+		}
+		return nil
+	}
+	a := out[order-1]
+	var b, c, d int64
+	if order >= 2 {
+		b = a - out[order-2]
+	}
+	if order >= 3 {
+		c = b - (out[order-2] - out[order-3])
+	}
+	if order == 4 {
+		d = c - (out[2] - 2*out[1] + out[0])
+	}
+	for i := order; i < len(out); i++ {
+		v := out[i]
+		switch order {
+		case 4:
+			d += v
+			v = d
+			fallthrough
+		case 3:
+			c += v
+			v = c
+			fallthrough
+		case 2:
+			b += v
+			v = b
+		}
+		a += v
+		if !fits(a, width) {
+			return ErrInvalid
+		}
+		out[i] = a
+	}
+	return nil
 }
 
 func restoreScalar(out, coeff []int64, shift uint, width int) error {
@@ -102,7 +147,8 @@ func restoreScalar(out, coeff []int64, shift uint, width int) error {
 		}
 		limit := int64(1) << (width - 1)
 		for i := order; i < len(out); i++ {
-			v := out[i] + ((a*c[0] + b*c[1] + d*c[2] + e*c[3]) >> shift)
+			// Sum older taps first to shorten the dependency on the last sample.
+			v := out[i] + ((e*c[3] + d*c[2] + b*c[1] + a*c[0]) >> shift)
 			if uint64(v+limit) >= uint64(limit*2) {
 				return ErrInvalid
 			}
