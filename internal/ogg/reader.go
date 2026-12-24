@@ -54,7 +54,23 @@ var table = func() (t [256]uint32) {
 	return
 }()
 
+// Ogg uses the non-reflected CRC, not the IEEE hash/crc32 byte order.
+var slices = func() (s [7][256]uint32) {
+	for i, v := range table {
+		for j := range s {
+			v = v<<8 ^ table[v>>24]
+			s[j][i] = v
+		}
+	}
+	return
+}()
+
 func checksum(v uint32, p []byte) uint32 {
+	for len(p) >= 8 {
+		v ^= binary.BigEndian.Uint32(p)
+		v = slices[6][v>>24] ^ slices[5][byte(v>>16)] ^ slices[4][byte(v>>8)] ^ slices[3][byte(v)] ^ slices[2][p[4]] ^ slices[1][p[5]] ^ slices[0][p[6]] ^ table[p[7]]
+		p = p[8:]
+	}
 	for _, b := range p {
 		v = v<<8 ^ table[byte(v>>24)^b]
 	}
