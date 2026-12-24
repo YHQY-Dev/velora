@@ -17,6 +17,9 @@ type Audio struct {
 	file                                   io.ReaderAt
 	units                                  []unit
 	data                                   []byte
+	window                                 []byte
+	nextOffset                             int64
+	doubleTicks                            bool
 	pending                                bool
 	sbr, downsampled, backFirst, pairFirst bool
 }
@@ -154,6 +157,41 @@ func (a *Audio) Checkpoint() func() {
 	return func() { a.units = units; a.pending = false }
 }
 
+// Merge adjacent units after the first read. Avoid additional latency on
+// startup and never cross gaps (e.g. other tracks). Fall back to the exact
+// request if speculative bytes failed; don't hide or advance past an error.
+func (a *Audio) readUnits(u unit) error {
+	const window = 4096
+	size := u.size
+	if a.data != nil {
+		for _, v := range a.units[1:] {
+			if v.offset != u.offset+int64(size) || v.size > window-size {
+				break
+			}
+			size += v.size
+		}
+	}
+	a.window = nil
+	if size > u.size && cap(a.data) < size {
+		a.data = make([]byte, size, window)
+	} else {
+		a.resize(size)
+	}
+	n, err := a.file.ReadAt(a.data, u.offset)
+	if size > u.size && (n != size || err != nil && err != io.EOF) {
+		a.data = a.data[:u.size]
+		n, err = a.file.ReadAt(a.data, u.offset)
+	}
+	if err != nil && err != io.EOF {
+		return err
+	}
+	if n != len(a.data) {
+		return io.ErrUnexpectedEOF
+	}
+	a.window, a.nextOffset = a.data, u.offset
+	return nil
+}
+
 // Next returns one raw access unit without transport headers.
 func (a *Audio) Next() ([]byte, error) {
 	if a.file != nil {
@@ -161,17 +199,16 @@ func (a *Audio) Next() ([]byte, error) {
 			return nil, io.EOF
 		}
 		u := a.units[0]
-		a.resize(u.size)
-		// Only an exhausted table is clean EOF. ReaderAt also permits EOF
-		// alongside a complete final read.
-		n, err := a.file.ReadAt(a.data, u.offset)
-		if err != nil && err != io.EOF {
-			return nil, err
+		if a.nextOffset != u.offset || len(a.window) < u.size {
+			if err := a.readUnits(u); err != nil {
+				return nil, err
+			}
 		}
-		if n != len(a.data) {
-			return nil, io.ErrUnexpectedEOF
-		}
+		packet := a.window[:u.size:u.size]
+		a.window = a.window[u.size:]
+		a.nextOffset = u.offset + int64(u.size)
 		a.units = a.units[1:]
+		return packet, nil
 	} else if a.pending {
 		a.pending = false
 	} else if err := a.frame(); err != nil {
