@@ -85,6 +85,9 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 		}
 	}
 	var format PCMFormat
+	var law Codec
+	var adpcm *adpcmReader
+	var fact int64
 	for remaining >= 8 {
 		if err := readHeader(src, header[:8]); err != nil {
 			return nil, err
@@ -132,6 +135,45 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				le.PutUint16(fields[:], le.Uint16(header[8:]))
 				padded -= 24
 			}
+			switch le.Uint16(fields[:]) {
+			case 2, 0x11:
+				if size < 20 || le.Uint16(fields[14:]) != 4 {
+					return nil, ErrInvalidWAVE
+				}
+				if err := readHeader(src, header[:4]); err != nil {
+					return nil, err
+				}
+				extra := int64(le.Uint16(header))
+				if extra < 2 || extra > size-18 {
+					return nil, ErrInvalidWAVE
+				}
+				format = PCMFormat{SampleRate: int(le.Uint32(fields[4:])), Channels: int(le.Uint16(fields[2:])), BitsPerSample: 16}
+				if format.Channels == 0 {
+					return nil, ErrInvalidWAVE
+				}
+				adpcm = &adpcmReader{codec: CodecIMA, format: format, block: int(le.Uint16(fields[12:])), span: int(le.Uint16(header[2:]))}
+				padded -= 20
+				if le.Uint16(fields[:]) == 2 {
+					adpcm.codec = CodecMSADPCM
+					n, err := adpcm.readCoefficients(src, extra)
+					if err != nil {
+						return nil, err
+					}
+					padded -= n
+				}
+			case 6, 7:
+				law = CodecALaw
+				if fields[0] == 7 {
+					law = CodecMuLaw
+				}
+				if le.Uint16(fields[14:]) != 8 {
+					return nil, ErrInvalidWAVE
+				}
+				le.PutUint16(fields[:], 1)
+			}
+			if adpcm != nil {
+				break
+			}
 			var err error
 			if le.Uint16(fields[:]) == 3 {
 				r.fp = &waveFloat{width: int(le.Uint16(fields[14:])) / 8}
@@ -141,7 +183,24 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				return nil, err
 			}
 			padded -= 16
+		case "fact":
+			if size >= 4 {
+				if err := readHeader(src, header[:4]); err != nil {
+					return nil, err
+				}
+				fact = int64(le.Uint32(header))
+				padded -= 4
+			}
 		case "data":
+			if rf && size != dataSize {
+				return nil, ErrInvalidWAVE
+			}
+			if adpcm != nil {
+				if rf && samples != 0 {
+					fact = samples
+				}
+				return adpcm.open(src, original, size, fact)
+			}
 			if format.Channels == 0 || size%int64(format.Channels*format.BitsPerSample/8) != 0 {
 				return nil, ErrInvalidWAVE
 			}
@@ -151,8 +210,11 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 			}
 			r.data = io.LimitedReader{R: src, N: size}
 			r.frames = size / int64(format.Channels*format.BitsPerSample/8)
-			if rf && (size != dataSize || samples != 0 && samples != r.frames) {
+			if rf && samples != 0 && samples != r.frames {
 				return nil, ErrInvalidWAVE
+			}
+			if law != "" {
+				return openLaw(src, original, ContainerWAVE, format, size, law)
 			}
 			s, base := seekOrigin(original)
 			if s == nil {

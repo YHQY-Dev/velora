@@ -21,6 +21,11 @@ func pcmPayload(src, original io.Reader, k Container, f PCMFormat, little bool, 
 		return nil, errPCMHeader
 	}
 	width := int64(f.Channels * f.BitsPerSample / 8)
+	if n == -1 && (k == ContainerAU || k == ContainerCAF) {
+		// The final payload continues to EOF. Do not scan a live source or
+		// advertise random access without a validated frame count.
+		return &integerPCM{src: src, format: f, info: info(CodecPCM, k, f, -1), little: little, left: -1}, nil
+	}
 	if n < 0 || n%width != 0 {
 		return nil, errPCMHeader
 	}
@@ -38,13 +43,24 @@ func openAU(src, original io.Reader) (Decoder, error) {
 	if offset < 24 {
 		return nil, errPCMHeader
 	}
-	if enc < 2 || enc > 5 || n == math.MaxUint32 {
+	if enc < 1 || enc > 5 && enc != 27 {
 		return nil, errPCMEncoding
 	}
 	if e := skipPCM(src, offset-24); e != nil {
 		return nil, e
 	}
-	return pcmPayload(src, original, ContainerAU, PCMFormat{SampleRate: int(u(h[12:])), Channels: int(u(h[16:])), BitsPerSample: 8 * int(enc-1)}, false, int64(n))
+	size := int64(n)
+	if n == math.MaxUint32 {
+		size = -1
+	}
+	if enc == 1 || enc == 27 {
+		codec := CodecMuLaw
+		if enc == 27 {
+			codec = CodecALaw
+		}
+		return openLaw(src, original, ContainerAU, PCMFormat{SampleRate: int(u(h[12:])), Channels: int(u(h[16:])), BitsPerSample: 8}, size, codec)
+	}
+	return pcmPayload(src, original, ContainerAU, PCMFormat{SampleRate: int(u(h[12:])), Channels: int(u(h[16:])), BitsPerSample: 8 * int(enc-1)}, false, size)
 }
 
 func openCAF(src, original io.Reader) (Decoder, error) {
@@ -69,11 +85,8 @@ func openCAF(src, original io.Reader) (Decoder, error) {
 			return nil, e
 		}
 		n := int64(be.Uint64(h[4:]))
-		if n < 0 {
-			return nil, errPCMEncoding
-		}
 		if string(h[:4]) == "data" {
-			if n < 4 {
+			if n != -1 && n < 4 {
 				return nil, errPCMHeader
 			}
 			if e := readHeader(src, h[:4]); e != nil {
@@ -82,7 +95,13 @@ func openCAF(src, original io.Reader) (Decoder, error) {
 			if be.Uint32(h[:]) != 0 {
 				return nil, errPCMEncoding
 			}
-			return pcmPayload(src, original, ContainerCAF, PCMFormat{SampleRate: int(rate), Channels: int(channels), BitsPerSample: int(depth)}, flags == 2, n-4)
+			if n != -1 {
+				n -= 4 // edit count
+			}
+			return pcmPayload(src, original, ContainerCAF, PCMFormat{SampleRate: int(rate), Channels: int(channels), BitsPerSample: int(depth)}, flags == 2, n)
+		}
+		if n < 0 {
+			return nil, errPCMHeader
 		}
 		if e := skipPCM(src, n); e != nil {
 			return nil, e

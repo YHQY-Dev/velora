@@ -17,9 +17,10 @@ type integerPCM struct {
 	format    PCMFormat
 	info      StreamInfo
 	src       io.Reader
-	left      int64
+	left      int64 // -1 for an EOF-terminated AU or CAF payload
+	partial   int   // bytes in the unfinished interleaved frame
 	little    bool
-	buf       [8192]byte
+	buf       [4]byte // only used when the caller requests less than one sample
 	pending   []byte
 	err       error
 }
@@ -174,29 +175,43 @@ func (d *integerPCM) Read(dst []byte) (int, error) {
 			return 0, io.EOF
 		}
 		w := d.format.BitsPerSample / 8
-		n := len(d.buf) / w * w
-		if int64(n) > d.left {
+		// Convert in place. Never retain a caller-owned slice across reads.
+		direct := len(dst) >= w
+		out := dst
+		if !direct {
+			out = d.buf[:w]
+		}
+		n := len(out) / w * w
+		if d.left >= 0 && int64(n) > d.left {
 			n = int(d.left)
 		}
-		count, e := d.src.Read(d.buf[:n])
+		count, e := d.src.Read(out[:n])
 		if count == 0 && e == nil {
 			return 0, nil
 		}
 		if count%w != 0 && e == nil {
-			m, err := io.ReadFull(d.src, d.buf[count:count+w-count%w])
+			m, err := io.ReadFull(d.src, out[count:count+w-count%w])
 			count += m
 			e = err
 		}
-		if e == io.EOF && int64(count) != d.left {
-			e = io.ErrUnexpectedEOF
+		if d.left < 0 {
+			width := w * d.format.Channels
+			d.partial = (d.partial + count%width) % width
+			if e == io.EOF && d.partial != 0 {
+				e = io.ErrUnexpectedEOF
+			}
+		} else {
+			d.left -= int64(count)
+			if e == io.EOF && d.left != 0 {
+				e = io.ErrUnexpectedEOF
+			}
 		}
 		d.err = e
 		count -= count % w
 		if count == 0 {
 			return 0, e
 		}
-		d.left -= int64(count)
-		b := d.buf[:count]
+		b := out[:count]
 		if w == 1 && !d.unsigned8 {
 			for i := range b {
 				b[i] ^= 128
@@ -224,6 +239,9 @@ func (d *integerPCM) Read(dst []byte) (int, error) {
 					binary.LittleEndian.PutUint32(p, binary.BigEndian.Uint32(p))
 				}
 			}
+		}
+		if direct {
+			return count, nil
 		}
 		d.pending = b
 	}

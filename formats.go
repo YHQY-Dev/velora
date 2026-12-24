@@ -43,6 +43,10 @@ const (
 	CodecMusepack     = decode.CodecMusepack
 	CodecOpus         = decode.CodecOpus
 	CodecPCM          = decode.CodecPCM
+	CodecALaw         = decode.CodecALaw
+	CodecMuLaw        = decode.CodecMuLaw
+	CodecIMA          = decode.CodecIMA
+	CodecMSADPCM      = decode.CodecMSADPCM
 	CodecTAK          = decode.CodecTAK
 	CodecTTA          = decode.CodecTTA
 	CodecVorbis       = decode.CodecVorbis
