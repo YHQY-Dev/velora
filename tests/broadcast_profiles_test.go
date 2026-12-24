@@ -52,6 +52,25 @@ func TestWMAMono(t *testing.T) {
 	}
 }
 
+func TestWMABitrates(t *testing.T) {
+	for _, rate := range []string{"64k", "96k", "128k", "192k"} {
+		t.Run(rate, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "stereo.wma")
+			matrixFF(t, "-f", "lavfi", "-i", "aevalsrc=0.2*sin(1735*t+183*t*t)|0.17*sin(5100*t+137*t*t):s=44100:d=3.2", "-c:a", "wmav2", "-b:a", rate, path)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pcm, err := io.ReadAll(matrixOpen(t, data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			randomSeeks(t, data, pcm)
+			compareFloatFile(t, os.Getenv("FFMPEG"), path, 40)
+		})
+	}
+}
+
 func TestBroadcastFloatRewind(t *testing.T) {
 	for _, c := range matrix {
 		switch c.name {

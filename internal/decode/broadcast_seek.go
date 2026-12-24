@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/YHQY-Dev/velora/v2/internal/broadcast/dolby"
+	"github.com/YHQY-Dev/velora/v2/internal/broadcast/wma"
 )
 
 // pos is the byte position after the replay unit, not its starting position.
@@ -13,6 +14,7 @@ type broadcastPoint struct {
 	pos, offset   int64
 	noise         uint64
 	dither        *dolby.Noise
+	history       *wma.Checkpoint
 	object, block int
 }
 
@@ -22,25 +24,28 @@ type broadcastIndex struct {
 	stride int64
 }
 
-func (b *broadcastStream) configure(o options) {
-	cost := 48
+func (b *broadcastStream) configure(o options, historyBytes int) {
+	cost, maxPoints := 56, 512
 	if b.s.Codec != CodecWMA {
 		cost += 288
+	} else if historyBytes != 0 {
+		cost += historyBytes
+		maxPoints = 16
 	}
 	if o.policy == SeekDisabled || o.budget > 0 && o.budget < 2*cost {
 		return
 	}
-	limit, scale := o.limits(512, cost)
+	limit, scale := o.limits(maxPoints, cost)
 	b.index.limit = limit
 	b.index.stride = int64(b.s.SampleRate) * int64(scale) / 8
 }
 
-func (b *broadcastStream) remember(p broadcastPoint, nstate *dolby.Noise) {
+func (b *broadcastStream) remember(p broadcastPoint, nstate *dolby.Noise, history *wma.Decoder) {
 	s := &b.index
-	if s.limit == 0 || len(b.buf) == 0 {
+	p.pos = b.pos + int64(len(b.buf))
+	if s.limit == 0 || p.pos == 0 {
 		return
 	}
-	p.pos = b.pos + int64(len(b.buf))
 	gap := s.stride * int64(b.Format().BitsPerSample/8*b.s.Channels)
 	n := len(s.points)
 	if n != 0 && p.pos-s.points[n-1].pos < gap {
@@ -67,6 +72,9 @@ func (b *broadcastStream) remember(p broadcastPoint, nstate *dolby.Noise) {
 	if nstate != nil {
 		p.dither = new(dolby.Noise)
 		*p.dither = *nstate
+	}
+	if history != nil {
+		p.history = history.Snapshot()
 	}
 	s.points = append(s.points, p)
 }
@@ -118,17 +126,9 @@ func (b *broadcastStream) seek(frame int64) error {
 		}
 		b.buf = b.buf[:0]
 		b.off = 0
-		// Only fixed WMA and independent syncframes emit one block per
-		// call. A reservoir can emit multiple blocks; keep all of those.
-		if b.s.Codec != CodecWMA {
-			b.discardUntil = target
-		}
+		b.discardUntil = target
 		b.err = b.next(b.output)
 		b.discardUntil = 0
-		if b.pos+int64(len(b.buf)) <= target {
-			b.pos += int64(len(b.buf))
-			b.buf = b.buf[:0]
-		}
 	}
 	return nil
 }

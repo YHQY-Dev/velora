@@ -61,17 +61,23 @@ func (b *broadcastStream) emit(p [][]float32) error {
 	w := b.Format().BitsPerSample / 8
 	size := len(p[0]) * len(p) * w
 	n := len(b.buf)
-	// Preserve logical buffer length for seek accounting and checkpoints.
-	// Discarded units must never be returned by a subsequent buffered seek.
+	// A superframe can emit several blocks. Advance past whole blocks
+	// before the target, but keep the target block and every later one.
+	// Skipped bytes must never appear in the buffered backward-seek range.
+	if n == 0 && b.discardUntil-b.pos >= int64(size) {
+		b.pos += int64(size)
+		return nil
+	}
 	if cap(b.buf) < n+size {
-		q := make([]byte, n+size)
+		capacity := n + size
+		if capacity < 2*cap(b.buf) {
+			capacity = 2 * cap(b.buf)
+		}
+		q := make([]byte, n+size, capacity)
 		copy(q, b.buf)
 		b.buf = q
 	} else {
 		b.buf = b.buf[:n+size]
-	}
-	if b.discardUntil-b.pos >= int64(n+size) {
-		return nil
 	}
 	dst := b.buf[n:]
 	for i := range p[0] {
@@ -190,14 +196,14 @@ func openDolby(input, original io.Reader, o options) (Decoder, error) {
 			return packetError(err)
 		}
 		if err = emit(p); err == nil {
-			b.remember(point, &state)
+			b.remember(point, &state, nil)
 		}
 		return err
 	}
 	if s == nil {
 		return b, nil
 	}
-	b.configure(o)
+	b.configure(o, 0)
 	b.restart = func(point broadcastPoint) error {
 		if _, err := s.Seek(pos-4+point.offset, io.SeekStart); err != nil {
 			return err
@@ -235,7 +241,7 @@ func openASF(src io.ReaderAt, size int64, o options) (Decoder, error) {
 	var object []byte
 	var blockIndex int
 	b.output = b.emit
-	b.configure(o)
+	b.configure(o, d.CheckpointBytes())
 	b.next = func(emit func([][]float32) error) error {
 		if len(object) == 0 {
 			var err error
@@ -258,9 +264,13 @@ func openASF(src io.ReaderAt, size int64, o options) (Decoder, error) {
 		object = object[align:]
 		noise, fixed := d.NoiseState()
 		err := packetError(d.Decode(block, emit))
-		if err == nil && fixed {
+		if err == nil && b.index.limit != 0 {
 			off, i := p.Origin()
-			b.remember(broadcastPoint{offset: off, object: i, block: blockIndex, noise: noise}, nil)
+			var history *wma.Decoder
+			if !fixed {
+				history = d
+			}
+			b.remember(broadcastPoint{offset: off, object: i, block: blockIndex, noise: noise}, nil, history)
 		}
 		blockIndex++
 		return err
@@ -271,12 +281,12 @@ func openASF(src io.ReaderAt, size int64, o options) (Decoder, error) {
 			return err
 		}
 		object = nil
-		if _, fixed := d.NoiseState(); !fixed {
-			d, err = wma.Open(config)
-			return packetError(err)
-		}
-		d.ResetFixed(point.noise, point.pos != 0)
 		if point.pos == 0 {
+			if _, fixed := d.NoiseState(); !fixed {
+				d, err = wma.Open(config)
+				return packetError(err)
+			}
+			d.ResetFixed(0, false)
 			return nil
 		}
 		for i := 0; i <= point.object; i++ {
@@ -292,6 +302,12 @@ func openASF(src io.ReaderAt, size int64, o options) (Decoder, error) {
 		at := point.block * align
 		block := object[at : at+align]
 		object = object[at+align:]
+		if point.history != nil {
+			// Snapshot already includes this superframe and its trailing bits.
+			d.Restore(point.history)
+			return nil
+		}
+		d.ResetFixed(point.noise, true)
 		return packetError(d.Decode(block, func([][]float32) error { return nil }))
 	}
 	return &positioned{b, b.seek}, nil

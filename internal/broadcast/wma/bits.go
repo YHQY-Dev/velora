@@ -12,6 +12,8 @@ type bitReader = bits.Reader
 
 func packetBits(data []byte) bitReader { return bits.New(data) }
 
+const maxCarryBytes = 32 << 10
+
 type carryBits struct {
 	data  []byte
 	size  int
@@ -19,13 +21,12 @@ type carryBits struct {
 }
 
 func (c *carryBits) append(r *bitReader, count int) error {
-	const maxCarryBits = 32 << 10 << 3
 	if count > r.End-r.Pos {
 		return io.ErrUnexpectedEOF
 	}
 	limit := c.limit
 	if limit == 0 {
-		limit = maxCarryBits
+		limit = maxCarryBytes * 8
 	}
 	if count > limit-c.size {
 		return malformed("bit reservoir exceeds %d bytes", limit/8)
