@@ -1,6 +1,6 @@
 # Velora SBR and PS sources
 
-Only the SBR and PS implementation and tables are adapted here from `github.com/cloudburrow/cloudburrow` commit `aa9d97fa88beeae51bd40280621767963dc02bcc`, directory `third_party/aac-go`. Velora supplies the bit reader, state snapshots and PCM integration, adapts loops for Go 1.20, folds symmetric QMF terms and omits downsampled synthesis. See `LICENSE`, `NOTICE` and `LICENSE.CloudBurrow`.
+Only the SBR and PS implementation and tables are adapted here from `github.com/cloudburrow/cloudburrow` commit `aa9d97fa88beeae51bd40280621767963dc02bcc`, directory `third_party/aac-go`. Velora supplies the bit reader, state snapshots and PCM integration, adapts loops for Go 1.20, folds symmetric QMF terms and implements downsampled synthesis using the lower 32 subbands and shared QMF coefficients. See `LICENSE`, `NOTICE` and `LICENSE.CloudBurrow`.
 
 The following upstream provenance describes **CloudBurrow**, including tests and files not present in Velora. It does not report Velora conformance results.
 

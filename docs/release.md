@@ -1,6 +1,19 @@
-# Velora v1.2.0
+# Velora v1.3.0
 
-This document describes the published v1.2.0 release. For the unreleased tree see [v1.3.0 validation and limits](v1.3.0.md).
+Install with `go get github.com/YHQY-Dev/velora@v1.3.0` (Go 1.20+, no CGO). This release focuses on read-only music playback, not editing, encoding or device management.
+
+- Select M4A tracks, play multichannel AAC-LC and downsampled HE-AAC, and restore supported WavPack hybrid streams with a matching `.wvc` file.
+- New experimental inputs: TTA1, TAK codec 2, Musepack SV8, WebM Opus/Vorbis, raw DSF/DSDIFF and integer PCM in CAF, AU and Wave64.
+- Use `cue`, `metadata` and [optional playback adapters](playback.md) for navigation, lyrics, gapless resampling, channel mixing, ReplayGain, waveform bins and integrated loudness. Existing entry points retain their default output behavior.
+- See [validation, measurements and profile limits](v1.3.0.md). Standard 16-bit mono/stereo lossless WavPack is supported; this does not promote all WavPack modes.
+
+## Distribution
+
+Velora's own code is [Apache-2.0](../LICENSE). Retain applicable third-party notices. In particular, distributors of binaries containing the MPL-2.0 TAK implementation must make the covered source, including changes, available and tell recipients how to obtain it. See [TAK notice](../internal/tak/NOTICE), [MPL-2.0](../internal/tak/LICENSE) and [v1.3.0 TAK source](https://github.com/YHQY-Dev/velora/tree/v1.3.0/internal/tak). Also see [Musepack MIT and BSD notices](../internal/musepack/NOTICE), [Opus](../internal/opus/COPYING) and [HE-AAC provenance and licenses](../internal/aac/he/PROVENANCE.md).
+
+## Historical release: v1.2.0
+
+The following sections describe v1.2.0 and earlier releases; their limits and validation results are historical.
 
 - Adds IEEE float and RF64 WAVE, Ogg FLAC, 4–32-bit FLAC and APEv2 metadata.
 - Expands experimental decoding to multichannel ALAC and Opus, double-rate HE-AAC v1/v2 and WavPack hybrid base streams.

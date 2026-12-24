@@ -1,4 +1,4 @@
-# Playback helpers (v1.3.0 development)
+# Playback helpers (v1.3.0)
 
 These APIs are read-only. The decoder does not apply gain, change rate or mix channels by default. Device management and scheduling remain the player's responsibility.
 
