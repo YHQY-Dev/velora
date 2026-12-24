@@ -252,6 +252,16 @@ func (a *Audio) index(src io.ReaderAt, stbl box, media []box) error {
 	if a.ALAC != nil {
 		return a.durations(src, timing)
 	}
+	// A remux of implicit SBR can carry only the LC core in esds, but
+	// timestamp each 1024-sample core unit as 2048 media ticks. Confirm
+	// the constant delta and sample count; this is not an SBR signal.
+	if !a.sbr && timing.end-timing.start == 16 {
+		p, e := payload(src, timing)
+		if e != nil {
+			return e
+		}
+		a.doubleTicks = be.Uint32(p) == 0 && be.Uint32(p[4:]) == 1 && int(be.Uint32(p[8:])) == count && be.Uint32(p[12:]) == 2048
+	}
 	return nil
 }
 
@@ -454,7 +464,7 @@ func (a *Audio) timeline(src io.ReaderAt, edit, movie, media box) error {
 	if err != nil {
 		return err
 	}
-	if a.sbr && rate == 2*int64(a.SampleRate) {
+	if (a.sbr || a.doubleTicks) && rate == 2*int64(a.SampleRate) {
 		if start&1 != 0 {
 			return ErrUnsupported
 		}
