@@ -2,6 +2,7 @@ package packets
 
 import (
 	"encoding/binary"
+	"github.com/YHQY-Dev/velora/internal/aac/pce"
 	"io"
 )
 
@@ -133,7 +134,15 @@ func (a *Audio) description(src io.ReaderAt, b box) error {
 		if v&7 != 0 {
 			return ErrUnsupported
 		}
-		if err := a.config(int(v>>11), int(v>>7&15), int(v>>3&15)); err != nil {
+		config := int(v >> 3 & 15)
+		if config == 0 && !a.sbr {
+			c, f, _ := pce.Parse(asc, 16)
+			if f != int(v>>7&15) {
+				return ErrUnsupported
+			}
+			config = a.program(c)
+		}
+		if err := a.config(int(v>>11), int(v>>7&15), config); err != nil {
 			return err
 		}
 		if a.sbr {
@@ -143,7 +152,9 @@ func (a *Audio) description(src io.ReaderAt, b box) error {
 			} else {
 				idx = int(be.Uint16(asc[1:]) >> 7 & 15)
 			}
-			if idx >= len(rates) || rates[idx] != 2*a.SampleRate {
+			if idx < len(rates) && rates[idx] == a.SampleRate {
+				a.downsampled = true
+			} else if idx >= len(rates) || rates[idx] != 2*a.SampleRate {
 				return ErrUnsupported
 			}
 		}
@@ -244,13 +255,31 @@ func (a *Audio) index(src io.ReaderAt, stbl box, media []box) error {
 	return nil
 }
 
-// OpenM4A opens a non-fragmented, single-track MP4 file. Offsets are relative
-// to the beginning of src; size is the complete file length in bytes.
+// OpenM4A opens the first audio track of a non-fragmented MP4 file.
 func OpenM4A(src io.ReaderAt, size int64) (*Audio, error) {
+	return OpenM4ATrack(src, size, 0)
+}
+
+// M4ATrackCount counts sound handlers in movie order, including unsupported codecs.
+func M4ATrackCount(src io.ReaderAt, size int64) (int, error) {
+	m, e := readMovie(src, size, -1)
+	if e != nil {
+		return 0, e
+	}
+	return m.count, nil
+}
+
+type movieIndex struct {
+	media          []box
+	count          int
+	selected, mvhd box
+}
+
+func readMovie(src io.ReaderAt, size int64, index int) (movieIndex, error) {
 	var media []box
 	var movie box
-	if size < 8 {
-		return nil, ErrInvalid
+	if src == nil || size < 8 {
+		return movieIndex{}, ErrInvalid
 	}
 	err := scan(src, box{end: size}, func(b box) error {
 		switch b.kind {
@@ -270,14 +299,69 @@ func OpenM4A(src io.ReaderAt, size int64) (*Audio, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return movieIndex{}, err
 	}
 	if len(media) == 0 || movie.end == 0 {
+		return movieIndex{}, ErrInvalid
+	}
+	m := movieIndex{media: media}
+	err = scan(src, movie, func(b box) error {
+		if b.kind == "mvhd" {
+			m.mvhd = b
+		}
+		if b.kind != "trak" {
+			return nil
+		}
+		sound, seen := false, false
+		err := scan(src, b, func(md box) error {
+			if md.kind != "mdia" {
+				return nil
+			}
+			return scan(src, md, func(h box) error {
+				if h.kind != "hdlr" {
+					return nil
+				}
+				if seen || h.end-h.start < 12 {
+					return ErrInvalid
+				}
+				seen = true
+				var name [4]byte
+				if _, e := src.ReadAt(name[:], h.start+8); e != nil {
+					return e
+				}
+				sound = string(name[:]) == "soun"
+				return nil
+			})
+		})
+		if err != nil {
+			return err
+		}
+		if sound {
+			if m.count >= 256 {
+				return ErrUnsupported
+			}
+			if m.count == index {
+				m.selected = b
+			}
+			m.count++
+		}
+		return nil
+	})
+	return m, err
+}
+
+// OpenM4ATrack indexes only the selected zero-based sound track.
+func OpenM4ATrack(src io.ReaderAt, size int64, index int) (*Audio, error) {
+	m, e := readMovie(src, size, index)
+	if e != nil {
+		return nil, e
+	}
+	if index < 0 || index >= m.count {
 		return nil, ErrInvalid
 	}
-	var edit, mvhd, mdhd box
-	parent := movie
-	for _, kind := range []string{"trak", "mdia", "minf", "stbl"} {
+	var edit, mdhd box
+	parent := m.selected
+	for _, kind := range []string{"mdia", "minf", "stbl"} {
 		var child box
 		err := scan(src, parent, func(b box) error {
 			switch b.kind {
@@ -288,8 +372,6 @@ func OpenM4A(src io.ReaderAt, size int64) (*Audio, error) {
 					}
 					return nil
 				})
-			case "mvhd":
-				mvhd = b
 			case "mdhd":
 				mdhd = b
 			}
@@ -310,11 +392,11 @@ func OpenM4A(src io.ReaderAt, size int64) (*Audio, error) {
 		parent = child
 	}
 	a := &Audio{file: src}
-	if err := a.index(src, parent, media); err != nil {
+	if err := a.index(src, parent, m.media); err != nil {
 		return nil, err
 	}
 	if edit.end != 0 {
-		if err := a.timeline(src, edit, mvhd, mdhd); err != nil {
+		if err := a.timeline(src, edit, m.mvhd, mdhd); err != nil {
 			return nil, err
 		}
 	}

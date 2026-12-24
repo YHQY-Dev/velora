@@ -1,6 +1,9 @@
 package packets
 
-import "io"
+import (
+	"github.com/YHQY-Dev/velora/internal/aac/pce"
+	"io"
+)
 
 // Audio exposes unencrypted AAC-LC or ALAC units before priming and edits.
 type Audio struct {
@@ -9,26 +12,26 @@ type Audio struct {
 	SampleRate, Channels int
 	// Priming and Frames describe the playable interval of a simple M4A edit.
 	// Frames is zero when no duration is signalled (including ADTS).
-	Priming, Frames int64
-	src             io.Reader
-	file            io.ReaderAt
-	units           []unit
-	data            []byte
-	pending         bool
-	sbr             bool
+	Priming, Frames             int64
+	src                         io.Reader
+	file                        io.ReaderAt
+	units                       []unit
+	data                        []byte
+	pending                     bool
+	sbr, downsampled, backFirst bool
 }
 type unit struct {
 	offset int64
 	size   int
 }
 
-var rates = [13]int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
+var rates = pce.Rates
 
 func (a *Audio) config(profile, index, channels int) error {
-	if profile != 2 || index >= len(rates) || channels == 0 || channels > 7 {
+	if profile != 2 || index >= len(rates) || channels == 0 || channels > 7 && channels != 12 {
 		return ErrUnsupported
 	}
-	if channels == 7 {
+	if channels == 7 || channels == 12 {
 		channels = 8
 	}
 	if a.SampleRate != 0 && (a.SampleRate != rates[index] || a.Channels != channels) {
@@ -38,7 +41,24 @@ func (a *Audio) config(profile, index, channels int) error {
 	return nil
 }
 
-// SBR reports a double-rate extension signalled in AudioSpecificConfig.
+// DownsampledSBR reports a signalled extension at the core rate.
+func (a *Audio) DownsampledSBR() bool { return a.downsampled }
+
+// BackPairFirst reports an eight-channel program with the rear pair
+// coded before the side pair, rather than standard configuration order.
+func (a *Audio) BackPairFirst() bool { return a.backFirst }
+func (a *Audio) program(c int) int {
+	if a.Channels != 0 && a.backFirst != (c == pce.BackFirst) {
+		return 0
+	}
+	if c == pce.BackFirst {
+		a.backFirst = true
+		return 7
+	}
+	return c
+}
+
+// SBR reports an extension signalled in AudioSpecificConfig.
 // SampleRate, Priming and Frames always use the core clock.
 func (a *Audio) SBR() bool { return a.sbr }
 
@@ -61,8 +81,11 @@ func (a *Audio) frame() error {
 	if h[6]&3 != 0 {
 		return ErrUnsupported
 	}
-	if err := a.config(1+int(h[2]>>6), int(h[2]>>2&15), int(h[2]&1)<<2|int(h[3]>>6)); err != nil {
-		return err
+	profile, index, config := 1+int(h[2]>>6), int(h[2]>>2&15), int(h[2]&1)<<2|int(h[3]>>6)
+	if config != 0 {
+		if e := a.config(profile, index, config); e != nil {
+			return e
+		}
 	}
 	n := int(h[3]&3)<<11 | int(h[4])<<3 | int(h[5]>>5)
 	skip := 0
@@ -84,6 +107,20 @@ func (a *Audio) frame() error {
 	_, err := io.ReadFull(a.src, a.data)
 	if err == io.EOF {
 		return io.ErrUnexpectedEOF
+	}
+	if err == nil && config == 0 {
+		config = a.Channels
+		if config == 8 {
+			config = 7
+		}
+		if a.data[0]>>5 == 5 {
+			c, f, _ := pce.Parse(a.data, 3)
+			if f != index {
+				return ErrUnsupported
+			}
+			config = a.program(c)
+		}
+		return a.config(profile, index, config)
 	}
 	return err
 }
