@@ -4,6 +4,7 @@ import (
 	"io"
 
 	"github.com/YHQY-Dev/velora/v2/internal/aac"
+	"github.com/YHQY-Dev/velora/v2/internal/scan"
 	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
@@ -18,6 +19,8 @@ func OpenADTS(src io.Reader) (Decoder, error) {
 func openADTS(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	var reset func() (*packets.Audio, error)
 	if s != nil {
+		cursor := scan.New(src, s)
+		src, s = cursor, cursor
 		reset = func() (*packets.Audio, error) {
 			if _, err := s.Seek(pos, io.SeekStart); err != nil {
 				return nil, err

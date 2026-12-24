@@ -4,6 +4,7 @@ import (
 	"io"
 	"math"
 
+	"github.com/YHQY-Dev/velora/v2/internal/scan"
 	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
@@ -60,9 +61,15 @@ func (d *seekAAC) SeekFrame(n int64) error {
 	// Only the preceding LC unit contributes overlap to the target.
 	// Parse earlier spectra for exact noise history without doing IMDCT.
 	width := int64(d.Format().Channels * d.Format().BitsPerSample / 8)
-	if int64(len(d.pending)) <= target-d.position {
-		d.position += int64(len(d.pending))
-		d.pending = nil
+	if delta := target - d.position; delta < int64(len(d.pending)) {
+		d.pending = d.pending[delta:]
+		d.position = target
+		return nil
+	}
+	d.position += int64(len(d.pending))
+	d.pending = nil
+	if cursor, ok := d.s.(*scan.Cursor); ok && (target-d.position)/width >= 8*int64(d.Format().SampleRate) {
+		cursor.Enable()
 	}
 	if d.he != nil && len(d.pending) == 0 {
 		block := int64(len(d.he) / 4)
