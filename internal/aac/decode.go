@@ -59,7 +59,7 @@ func (d *Decoder) Reset() {
 // The trailing half of a window depends on this unit and its PNS seed,
 // not the preceding overlap. Replay one validated unit and discard its PCM.
 func (d *Decoder) Checkpoint() func() {
-	if d.ext == nil && len(d.last) > 0 && len(d.last) < 8192*d.count {
+	if d.CanReplay() {
 		data := append([]byte(nil), d.last...)
 		prior := d.priorSeed
 		return func() { d.Reset(); d.seed = prior; var scratch [16384]byte; _ = d.Decode(data, scratch[:]) }
@@ -150,6 +150,11 @@ func (d *Decoder) Output(dst []byte, floating bool) error {
 // Prepare parses a complete unit before publishing its output format. A seek
 // can skip synthesis while retaining the PNS sequence across earlier units.
 func (d *Decoder) Prepare(data []byte) error { return d.parseUnit(data, false) }
+
+// CanReplay reports whether the last packet alone can restore overlap.
+func (d *Decoder) CanReplay() bool {
+	return d.ext == nil && len(d.last) > 0 && len(d.last) < 8192*d.count
+}
 
 // SkipLC parses the syntax but advances only state used beyond the next
 // overlap. Callers must synthesize one full unit before exposing PCM.

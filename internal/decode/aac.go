@@ -166,6 +166,11 @@ func (d *aacStream) Read(p []byte) (int, error) {
 		if d.floats != nil {
 			dst = d.floats
 		}
+		width := int64(d.Format().Channels * d.Format().BitsPerSample / 8)
+		direct := d.skip == 0 && int64(len(p)) >= width*block && (d.left < 0 || d.left >= block)
+		if direct {
+			dst = p[:width*block]
+		}
 		var e error
 		if d.prepared {
 			e = d.codec.Output(dst, d.floats != nil)
@@ -192,7 +197,9 @@ func (d *aacStream) Read(p []byte) (int, error) {
 			}
 			d.left -= n
 		}
-		width := int64(d.Format().Channels * d.Format().BitsPerSample / 8)
+		if direct {
+			return int(width * n), nil
+		}
 		d.pending = dst[d.skip*width : (d.skip+n)*width]
 		d.skip = 0
 	}

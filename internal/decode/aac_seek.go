@@ -124,6 +124,11 @@ func (d *seekAAC) SeekFrame(n int64) error {
 		if d.left >= 0 {
 			d.left -= frames
 		}
+		// LC checkpoints replay the last compressed unit on restore. A large
+		// unit would require synthesized overlap, unavailable during SkipLC.
+		if d.codec.CanReplay() {
+			d.recordPoint()
+		}
 	}
 	_, err := io.CopyN(io.Discard, d, target-d.position)
 	if err == io.EOF {
