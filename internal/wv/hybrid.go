@@ -99,5 +99,8 @@ func (e *entropy) midpoint(ch int, base, size uint32) uint32 {
 			base += half
 		}
 	}
+	if e.fix != nil {
+		e.fix.diff[ch] = int32(e.fix.bounded(size)) - int32(size/2)
+	}
 	return base + size/2
 }

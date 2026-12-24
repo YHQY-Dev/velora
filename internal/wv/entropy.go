@@ -16,6 +16,11 @@ func (b *bitstream) read(n int) uint32 {
 		b.bad = true
 		return 0
 	}
+	if i := b.pos >> 3; len(b.data)-i >= 8 {
+		word := le.Uint64(b.data[i:]) >> uint(b.pos&7)
+		b.pos += n
+		return uint32(word) & ((1 << n) - 1)
+	}
 	var x uint64
 	shift := b.pos % 8
 	for i := 0; i < n+shift; i += 8 {
@@ -25,6 +30,17 @@ func (b *bitstream) read(n int) uint32 {
 	return uint32(x>>shift) & ((1 << n) - 1)
 }
 func (b *bitstream) unary(limit int) int {
+	// A 64-bit window includes both the longest legal run and its stop bit.
+	if i := b.pos >> 3; len(b.data)-i >= 8 {
+		ones := bits.TrailingZeros64(^(le.Uint64(b.data[i:]) >> uint(b.pos&7)))
+		if ones <= limit {
+			b.pos += ones + 1
+			return ones
+		}
+		b.pos += limit + 1
+		b.bad = true
+		return 0
+	}
 	for i := 0; i <= limit; i++ {
 		if b.read(1) == 0 {
 			return i
@@ -90,6 +106,7 @@ func (m *medians) interval(zone int) (uint32, uint32) {
 }
 
 type entropy struct {
+	fix *correction
 	bitstream
 	hybrid       hybrid
 	levels       [2]medians
@@ -97,6 +114,9 @@ type entropy struct {
 }
 
 func (e *entropy) sample(ch int) int32 {
+	if e.fix != nil {
+		e.fix.diff[ch] = 0
+	}
 	if e.zeros > 0 {
 		if e.hybrid.bitrate {
 			e.hybrid.observe(ch, 0)
@@ -143,5 +163,11 @@ func (e *entropy) sample(ch int) int32 {
 	} else {
 		x = int32(base + e.bounded(size))
 	}
-	return x ^ -int32(e.read(1))
+	if e.read(1) == 0 {
+		return x
+	}
+	if e.fix != nil {
+		e.fix.diff[ch] = -e.fix.diff[ch]
+	}
+	return ^x
 }

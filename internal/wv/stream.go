@@ -1,4 +1,4 @@
-// Package wv decodes WavPack 4/5 integer lossless and hybrid base blocks.
+// Package wv decodes WavPack 4/5 integer, IEEE float and hybrid base blocks.
 package wv
 
 import (
@@ -12,22 +12,25 @@ var rates = [16]int{6000, 8000, 9600, 11025, 12000, 16000, 22050, 24000, 32000, 
 
 type block struct {
 	entropy
-	filters            [16]filter
-	count, channels, n int
-	flags, crc         uint32
-	ext                bitstream
-	extra              [4]byte
-	check              uint32
+	filters                   [16]filter
+	count, channels, n, total int
+	flags, crc                uint32
+	ext                       bitstream
+	extra                     [4]byte
+	check                     uint32
+	fp                        *floatInfo
 }
 type Stream struct {
-	Rate, Channels, Depth int
-	Frames, position      int64
-	src                   io.Reader
-	buf, pcm, data        []byte
-	err                   error
-	header                [32]byte
-	offset                int64 // relative byte offset of the next header
-	index                 *blockIndex
+	side                     *sidecar
+	Rate, Channels, Depth    int
+	Frames, position         int64
+	Float, Native, converted bool
+	src                      io.Reader
+	buf, pcm, data, part     []byte
+	err                      error
+	header                   [32]byte
+	offset                   int64 // relative byte offset of the next header
+	index                    *blockIndex
 }
 
 func Open(src io.Reader) (*Stream, error) {
@@ -48,6 +51,10 @@ func (s *Stream) Read(p []byte) (int, error) {
 		if s.err != nil {
 			return 0, s.err
 		}
+	}
+	if s.Float && !s.Native && !s.converted {
+		integerOutput(s.data)
+		s.converted = true
 	}
 	n := copy(p, s.data)
 	s.data = s.data[n:]
@@ -98,7 +105,7 @@ func (s *Stream) readHeader() error {
 		return invalid
 	}
 	flags := le.Uint32(h[24:])
-	if flags&0x1800 != 0x1800 || flags&0x80000080 != 0 {
+	if flags&0x80000000 != 0 || flags&128 != 0 && (flags&3 != 3 || flags&0x100 != 0) {
 		return unsupported
 	}
 	return nil
@@ -108,10 +115,64 @@ func (s *Stream) next() error {
 	if err := s.readHeader(); err != nil {
 		return err
 	}
-	return s.decodeBlock()
+	return s.group(nil)
 }
 
-func (s *Stream) decodeBlock() error {
+// group consumes all blocks sharing the same sample interval. Only the
+// initial block is indexed, and no partial group is exposed to a caller.
+// A non-nil skip source is used for header-only seeks.
+func (s *Stream) group(skip io.Seeker) error {
+	n := le.Uint32(s.header[20:])
+	var size int64
+	for first := 0; ; {
+		flags := le.Uint32(s.header[24:])
+		last := flags&0x1000 != 0
+		if (flags&0x800 != 0) != (first == 0) || le.Uint32(s.header[20:]) != n {
+			return invalid
+		}
+		ch := 2
+		if flags&4 != 0 {
+			ch = 1
+		}
+		payload := int64(le.Uint32(s.header[4:])) - 24
+		size += 32 + payload
+		if skip != nil && s.side != nil {
+			if e := s.side.read(s.header[:], nil); e != nil {
+				return e
+			}
+		}
+		if skip == nil {
+			if e := s.decodeBlock(first); e != nil {
+				return e
+			}
+		} else if !last {
+			if _, e := skip.Seek(payload, io.SeekCurrent); e != nil {
+				return e
+			}
+		}
+		first += ch
+		if first > s.Channels || last != (first == s.Channels) {
+			return invalid
+		}
+		if last {
+			break
+		}
+		if e := s.readHeader(); e != nil {
+			if e == io.EOF {
+				return io.ErrUnexpectedEOF
+			}
+			return e
+		}
+	}
+	s.advance(size)
+	if skip == nil {
+		s.data = s.pcm
+		s.converted = false
+	}
+	return nil
+}
+
+func (s *Stream) decodeBlock(first int) error {
 	h := s.header[:]
 	size := int(le.Uint32(h[4:])) - 24
 	n := int(le.Uint32(h[20:]))
@@ -136,43 +197,58 @@ func (s *Stream) decodeBlock() error {
 	if e := b.parse(s.buf, &rate); e != nil {
 		return e
 	}
-	if rate == 0 || s.Rate != 0 && (rate != s.Rate || s.Channels != ch || s.Depth != depth) {
+	if s.side != nil {
+		if e := s.side.read(h, &b); e != nil {
+			return e
+		}
+	}
+	if b.extra[0] > 0 && b.ext.data == nil && (flags&8 == 0 || b.fix != nil) {
+		return invalid
+	}
+	if (flags&128 != 0) != (b.fp != nil) {
 		return unsupported
 	}
-	s.Rate, s.Channels, s.Depth = rate, ch, depth
-	s.pcm = resize(s.pcm, n*ch*(depth/8))
-	if e := b.decode(s.pcm, ch, depth); e != nil {
+	if rate == 0 || s.Rate != 0 && (rate != s.Rate || s.Depth != depth || s.Float != (b.fp != nil)) {
+		return unsupported
+	}
+	if s.Rate == 0 {
+		total := b.total
+		if total == 0 {
+			total = ch
+		}
+		if total > 8 {
+			return unsupported
+		}
+		s.Rate, s.Channels, s.Depth = rate, total, depth
+		s.Float = b.fp != nil
+	}
+	if first+ch > s.Channels || b.total != 0 && b.total != s.Channels {
+		return invalid
+	}
+	w := depth / 8
+	stride := s.Channels * w
+	s.pcm = resize(s.pcm, n*stride)
+	if ch == s.Channels {
+		return b.decode(s.pcm, ch, depth)
+	}
+	width := ch * w
+	s.part = resize(s.part, n*width)
+	if e := b.decode(s.part, ch, depth); e != nil {
 		return e
 	}
-	s.advance()
-	s.data = s.pcm
+	for i := 0; i < n; i++ {
+		copy(s.pcm[i*stride+first*w:], s.part[i*width:(i+1)*width])
+	}
 	return nil
 }
 func (b *block) parse(p []byte, rate *int) error {
 	var terms, weights, seed, stats []byte
 	for len(p) >= 2 {
-		id := p[0]
-		n := int(p[1]) * 2
-		p = p[2:]
-		if id&128 != 0 {
-			if len(p) < 2 {
-				return invalid
-			}
-			n += int(le.Uint16(p)) << 9
-			p = p[2:]
+		id, v, e := metadata(&p)
+		if e != nil {
+			return e
 		}
-		if n > len(p) {
-			return invalid
-		}
-		v := p[:n]
-		p = p[n:]
-		if id&64 != 0 {
-			if n == 0 {
-				return invalid
-			}
-			v = v[:n-1]
-		}
-		switch id & 63 {
+		switch id {
 		case 0, 0x25:
 		case 2:
 			terms = v
@@ -189,8 +265,13 @@ func (b *block) parse(p []byte, rate *int) error {
 			if err := b.hybrid.init(v, b.flags, b.channels); err != nil {
 				return err
 			}
+		case 8:
+			if len(v) != 4 || v[1] > 31 || v[3] != 127 || b.fp != nil {
+				return unsupported
+			}
+			b.fp = &floatInfo{v[0], v[1], v[2]}
 		case 9:
-			if len(v) != 4 {
+			if len(v) != 4 || b.flags&128 != 0 {
 				return invalid
 			}
 			copy(b.extra[:], v)
@@ -202,6 +283,11 @@ func (b *block) parse(p []byte, rate *int) error {
 			}
 			b.check = le.Uint32(v)
 			b.ext.data = v[4:]
+		case 13:
+			if len(v) < 1 || len(v) > 5 || v[0] == 0 || b.total != 0 {
+				return unsupported
+			}
+			b.total = int(v[0])
 		case 0x27:
 			if len(v) < 3 {
 				return invalid
@@ -216,7 +302,7 @@ func (b *block) parse(p []byte, rate *int) error {
 	if b.flags&8 != 0 && b.hybrid.channels == 0 {
 		return invalid
 	}
-	if len(p) > 0 || len(b.data) == 0 || b.extra[0] > 31 || b.extra[0] > 0 && b.ext.data == nil {
+	if len(p) > 0 || len(b.data) == 0 || b.extra[0] > 31 {
 		return invalid
 	}
 	return b.setup(terms, weights, seed, stats)
@@ -232,18 +318,33 @@ func (b *block) decode(dst []byte, ch, depth int) error {
 		if b.bad {
 			return invalid
 		}
-		for j := 0; j < b.count; j++ {
-			b.filters[j].run(&x, i, b.channels)
-		}
-		if b.flags&16 != 0 && b.channels == 2 {
-			x[1] -= x[0] >> 1
-			x[0] += x[1]
+		if b.fix != nil {
+			x = b.correct(x, i)
+		} else {
+			for j := 0; j < b.count; j++ {
+				b.filters[j].run(&x, i, b.channels)
+			}
+			b.stereo(&x)
 		}
 		for c := 0; c < b.channels; c++ {
 			crc = 3*crc + uint32(x[c])
 			v := x[c]
+			if b.fp != nil {
+				var u uint32
+				if b.flags&8 != 0 && b.fix == nil {
+					u = b.fp.lossy(v)
+				} else {
+					u = b.fp.restore(v, &b.ext)
+				}
+				ext = 27*ext + 9*(u&0x7fffff) + 3*((u>>23)&255) + (u >> 31)
+				x[c] = int32(u)
+				continue
+			}
 			if n := b.extra[0]; n > 0 {
-				v = v<<n | int32(b.ext.read(int(n)))
+				v <<= n
+				if b.ext.data != nil {
+					v |= int32(b.ext.read(int(n)))
+				}
 				ext = 9*ext + uint32(v&65535)*3 + (uint32(v) >> 16)
 			}
 			if z := b.extra[1]; z != 0 {
@@ -253,7 +354,7 @@ func (b *block) decode(dst []byte, ch, depth int) error {
 			} else if d := b.extra[3]; d != 0 {
 				v = (v+(v&1))<<d - (v & 1)
 			}
-			if b.flags&8 != 0 {
+			if b.flags&8 != 0 && b.fix == nil {
 				if int(shift) >= depth {
 					return invalid
 				}
@@ -280,7 +381,7 @@ func (b *block) decode(dst []byte, ch, depth int) error {
 			}
 		}
 	}
-	if crc != b.crc || b.ext.bad || b.extra[0] != 0 && ext != b.check {
+	if crc != b.crc || b.fix != nil && b.fix.bad || b.ext.bad || (b.extra[0] != 0 || b.fp != nil) && b.ext.data != nil && ext != b.check {
 		return invalid
 	}
 	return nil

@@ -24,6 +24,9 @@ func OpenFloat32(src io.Reader, opts ...Option) (FloatDecoder, error) {
 	if e != nil {
 		return nil, e
 	}
+	return floatOutput(d)
+}
+func floatOutput(d Decoder) (FloatDecoder, error) {
 	base := d
 	if s, ok := d.(*positioned); ok {
 		base = s.Decoder
@@ -51,6 +54,10 @@ func OpenFloat32(src io.Reader, opts ...Option) (FloatDecoder, error) {
 	}
 	f := &floatStream{src: d, width: d.Format().BitsPerSample / 8, native: d.Info().BitsPerSample == 0}
 	if w, ok := base.(*waveReader); ok && w.fp != nil {
+		f.native = true
+	}
+	if w, ok := base.(*wavpackStream); ok && w.Float {
+		w.Native = true
 		f.native = true
 	}
 	if s, ok := d.(SeekableDecoder); ok {
