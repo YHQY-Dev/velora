@@ -106,7 +106,7 @@ func init() {
 		}
 		for j := range vectors[i-1] {
 			b := bits{data: []byte{byte(j >> (prefixBits - 8)), byte(j << (16 - prefixBits))}}
-			var dst [4]int
+			var dst [4]int16
 			b.signedVector(i, dst[:size])
 			if !b.bad && b.pos <= prefixBits {
 				p := &vectors[i-1][j]
@@ -137,7 +137,7 @@ func (b *bits) symbol(id int) int {
 
 // Decode a whole scalefactor band against one codebook. A complete
 // prefix includes all sign bits; long escapes still use the checked tree.
-func (b *bits) vectors(id int, dst []int) {
+func (b *bits) vectors(id int, dst []int16) {
 	table := &vectors[id-1]
 	step := 2
 	if id <= 4 {
@@ -150,9 +150,9 @@ func (b *bits) vectors(id int, dst []int) {
 			p := &table[key]
 			if p.length != 0 {
 				pos += int(p.length)
-				dst[0], dst[1] = int(p.values[0]), int(p.values[1])
+				dst[0], dst[1] = int16(p.values[0]), int16(p.values[1])
 				if step == 4 {
-					dst[2], dst[3] = int(p.values[2]), int(p.values[3])
+					dst[2], dst[3] = int16(p.values[2]), int16(p.values[3])
 				} else if id == 11 && (dst[0] == 16 || dst[0] == -16 || dst[1] == 16 || dst[1] == -16) {
 					b.pos = pos
 					b.escapes(dst[:2])
@@ -175,15 +175,15 @@ func (b *bits) vectors(id int, dst []int) {
 	}
 	b.pos = pos
 }
-func (b *bits) signedVector(id int, dst []int) {
+func (b *bits) signedVector(id int, dst []int16) {
 	v := b.symbol(id)
 	base := [12]int{0, 3, 3, 3, 3, 9, 9, 8, 8, 13, 13, 17}[id]
 	signed := id <= 2 || id == 5 || id == 6
 	for j := len(dst) - 1; j >= 0; j-- {
-		dst[j] = v % base
+		dst[j] = int16(v % base)
 		v /= base
 		if signed {
-			dst[j] -= base / 2
+			dst[j] -= int16(base / 2)
 		}
 	}
 	if signed {
@@ -195,13 +195,13 @@ func (b *bits) signedVector(id int, dst []int) {
 		}
 	}
 }
-func (b *bits) vectorSlow(id int, dst []int) {
+func (b *bits) vectorSlow(id int, dst []int16) {
 	b.signedVector(id, dst)
 	if id == 11 {
 		b.escapes(dst)
 	}
 }
-func (b *bits) escapes(dst []int) {
+func (b *bits) escapes(dst []int16) {
 	for j, x := range dst {
 		if x == 16 || x == -16 {
 			// At most eight unary ones, a zero and twelve payload bits.
@@ -216,7 +216,7 @@ func (b *bits) escapes(dst []int) {
 				}
 				width := 4 + ones
 				payload := word << (ones + 1) >> (32 - width)
-				dst[j] = (x / 16) * (1<<width | int(payload))
+				dst[j] = (x / 16) * (1<<width | int16(payload))
 				b.pos += ones + 1 + width
 				continue
 			}
@@ -228,7 +228,7 @@ func (b *bits) escapes(dst []int) {
 					return
 				}
 			}
-			dst[j] = (x / 16) * (1<<n | b.read(n))
+			dst[j] = (x / 16) * (1<<n | int16(b.read(n)))
 		}
 	}
 }

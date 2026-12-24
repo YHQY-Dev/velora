@@ -15,6 +15,7 @@ type Audio struct {
 	units           []unit
 	data            []byte
 	pending         bool
+	sbr             bool
 }
 type unit struct {
 	offset int64
@@ -36,6 +37,10 @@ func (a *Audio) config(profile, index, channels int) error {
 	a.SampleRate, a.Channels = rates[index], channels
 	return nil
 }
+
+// SBR reports a double-rate extension signalled in AudioSpecificConfig.
+// SampleRate, Priming and Frames always use the core clock.
+func (a *Audio) SBR() bool { return a.sbr }
 
 // OpenADTS reads one raw data block per frame. CRC words are skipped, not checked.
 func OpenADTS(src io.Reader) (*Audio, error) {

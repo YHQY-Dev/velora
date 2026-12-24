@@ -5,6 +5,7 @@ import (
 	"github.com/YHQY-Dev/velora/internal/fault"
 	"math"
 
+	"github.com/YHQY-Dev/velora/internal/aac/he"
 	"github.com/YHQY-Dev/velora/internal/pcm"
 )
 
@@ -16,10 +17,12 @@ type Decoder struct {
 	seed        uint32
 	priorSeed   uint32
 	last        []byte
-	quant       [1024]int // consumed before the next channel is parsed
+	quant       [1024]int16 // magnitude ≤ 8191 before pulse adjustment
 	ch          [2]channel
 	work        synthesis
 	filter      []Filter
+	ext         *he.Decoder
+	started     bool
 }
 
 func New(rate, channels int) (*Decoder, error) {
@@ -40,6 +43,8 @@ func New(rate, channels int) (*Decoder, error) {
 // new transform plans or retaining a decoder per rewind.
 func (d *Decoder) Reset() {
 	d.seed = 0x1f2e3d4c
+	d.ext = nil
+	d.started = false
 	d.last = nil
 	for i := range d.filter {
 		f := &d.filter[i]
@@ -51,12 +56,13 @@ func (d *Decoder) Reset() {
 // The trailing half of a window depends on this unit and its PNS seed,
 // not the preceding overlap. Replay one validated unit and discard its PCM.
 func (d *Decoder) Checkpoint() func() {
-	if len(d.last) > 0 && len(d.last) < 8192*d.count {
+	if d.ext == nil && len(d.last) > 0 && len(d.last) < 8192*d.count {
 		data := append([]byte(nil), d.last...)
 		prior := d.priorSeed
 		return func() { d.Reset(); d.seed = prior; var scratch [4096]byte; _ = d.Decode(data, scratch[:]) }
 	}
 	seed := d.seed
+	ext := d.ext.Clone()
 	var prev [2]int
 	var overlap [2][1024]float64
 	for i := range d.filter {
@@ -65,6 +71,7 @@ func (d *Decoder) Checkpoint() func() {
 	}
 	return func() {
 		d.seed = seed
+		d.ext = ext.Clone()
 		d.last = nil
 		for i := range d.filter {
 			f := &d.filter[i]
@@ -75,6 +82,61 @@ func (d *Decoder) Checkpoint() func() {
 
 func (d *Decoder) Decode(data, dst []byte) error { return d.Render(data, dst, false) }
 func (d *Decoder) Render(data, dst []byte, floating bool) error {
+	if err := d.Prepare(data); err != nil {
+		return err
+	}
+	return d.Output(dst, floating)
+}
+func (d *Decoder) HE() bool { return d.ext != nil }
+func (d *Decoder) Output(dst []byte, floating bool) error {
+	if len(dst) < 2048*d.count || floating && len(dst) < 4096*d.count {
+		return ErrInvalid
+	}
+	for j := 0; j < d.count; j++ {
+		c := &d.ch[j]
+		c.predict()
+		d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
+	}
+	left, right := d.ch[0].spec[:], d.ch[1].spec[:]
+	if d.ext != nil {
+		if err := d.ext.Render(left, right, dst, floating); err != nil {
+			return ErrInvalid
+		}
+		return nil
+	}
+	if d.count == 2 {
+		if floating {
+			pcm.FloatStereo(dst, left, right, 1./32768)
+		} else {
+			pcm.Stereo(dst, left, right, 1, true)
+		}
+		return nil
+	}
+	for i, x := range left {
+		if floating {
+			binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(float32(x/32768)))
+			continue
+		}
+		x = math.RoundToEven(x)
+		if x > 32767 {
+			x = 32767
+		} else if x < -32768 {
+			x = -32768
+		}
+		binary.LittleEndian.PutUint16(dst[2*i:], uint16(int16(x)))
+	}
+	return nil
+}
+
+// Prepare parses a complete unit before publishing its output format. A seek
+// can skip synthesis while retaining the PNS sequence across earlier units.
+func (d *Decoder) Prepare(data []byte) error { return d.parseUnit(data, false) }
+
+// SkipLC parses the syntax but advances only state used beyond the next
+// overlap. Callers must synthesize one full unit before exposing PCM.
+func (d *Decoder) SkipLC(data []byte) error { return d.parseUnit(data, true) }
+
+func (d *Decoder) parseUnit(data []byte, skip bool) error {
 	// Borrow the packet only until the next source read.
 	d.priorSeed, d.last = d.seed, data
 	b := bits{data: data}
@@ -83,47 +145,34 @@ func (d *Decoder) Render(data, dst []byte, floating bool) error {
 		kind := b.read(3)
 		switch kind {
 		case 7:
-			if at != d.count || len(dst) < 2048*at || floating && len(dst) < 4096*at {
+			if at != d.count || b.bad {
 				return ErrInvalid
 			}
-			if at == 2 {
-				for j := range d.ch {
-					c := &d.ch[j]
-					c.predict()
-					d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
-				}
-				if floating {
-					pcm.FloatStereo(dst, d.ch[0].spec[:], d.ch[1].spec[:], 1./32768)
-				} else {
-					pcm.Stereo(dst, d.ch[0].spec[:], d.ch[1].spec[:], 1, true)
-				}
-				return nil
-			}
-			for j := 0; j < at; j++ {
-				c := &d.ch[j]
-				c.predict()
-				d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
-				for i, x := range c.spec[:] {
-					if floating {
-						binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(float32(x/32768)))
-						continue
-					}
-					x = math.RoundToEven(x)
-					if x > 32767 {
-						x = 32767
-					} else if x < -32768 {
-						x = -32768
-					}
-					binary.LittleEndian.PutUint16(dst[2*(i*at+j):], uint16(int16(x)))
-				}
-			}
+			d.started = true
 			return nil
 		case 6:
 			n := b.read(4)
 			if n == 15 {
 				n += b.read(8) - 1
 			}
-			b.skip(8 * n)
+			if n > 0 && at == d.count {
+				kind := b.read(4)
+				n = 8*n - 4
+				if kind == 13 || kind == 14 {
+					if d.ext == nil {
+						if d.started {
+							return ErrUnsupported
+						}
+						d.ext = he.New(d.rate, at == 2)
+					}
+					if err := d.ext.Parse(data, b.pos, n, kind == 14); err != nil {
+						return ErrInvalid
+					}
+				}
+				b.skip(n)
+			} else {
+				b.skip(8 * n)
+			}
 		case 4:
 			b.skip(4)
 			align := b.read(1)
@@ -169,9 +218,13 @@ func (d *Decoder) Render(data, dst []byte, floating bool) error {
 				if b.bad {
 					return ErrInvalid
 				}
-				c.reconstruct(&d.seed, &d.quant)
+				if skip {
+					c.advanceNoise(&d.seed)
+				} else {
+					c.reconstruct(&d.seed, &d.quant)
+				}
 			}
-			if common != nil {
+			if common != nil && !skip {
 				stereo(&d.ch[0], &d.ch[1], &ms)
 			}
 			at += n

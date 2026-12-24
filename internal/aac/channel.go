@@ -157,7 +157,7 @@ func init() {
 		powers[powerLimit+i], powers[powerLimit-i] = v, -v
 	}
 }
-func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int) {
+func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int16) {
 	gain := b.read(8)
 	if common != nil {
 		c.layout = *common
@@ -206,7 +206,6 @@ func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int) {
 	for j := 0; j < n; j++ {
 		quant[loc[j]] = 0
 	}
-	c.spec = [1024]float64{}
 	offset := 0
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
@@ -227,9 +226,9 @@ func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int) {
 	for j := 0; j < n; j++ {
 		v := &quant[loc[j]]
 		if *v > 0 {
-			*v += amp[j]
+			*v += int16(amp[j])
 		} else {
-			*v -= amp[j]
+			*v -= int16(amp[j])
 		}
 		if *v <= -powerLimit || *v >= powerLimit {
 			b.bad = true
@@ -237,7 +236,29 @@ func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int) {
 		}
 	}
 }
-func (c *channel) reconstruct(seed *uint32, quant *[1024]int) {
+
+// A PNS band consumes one LCG step per coefficient. Compose affine
+// transforms modulo 2^32 instead of generating and normalizing noise.
+func (c *channel) advanceNoise(seed *uint32) {
+	n := 0
+	for g := 0; g < c.groups; g++ {
+		for k := 0; k < c.max; k++ {
+			if c.info[g][k].book == 13 {
+				n += c.lengths[g] * (c.bands[k+1] - c.bands[k])
+			}
+		}
+	}
+	a, b := uint32(1664525), uint32(1013904223)
+	for ; n != 0; n >>= 1 {
+		if n&1 != 0 {
+			*seed = a*(*seed) + b
+		}
+		a, b = a*a, (a+1)*b
+	}
+}
+
+func (c *channel) reconstruct(seed *uint32, quant *[1024]int16) {
+	c.spec = [1024]float64{}
 	offset := 0
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
@@ -261,8 +282,9 @@ func (c *channel) reconstruct(seed *uint32, quant *[1024]int) {
 						c.spec[i] *= scale
 					}
 				default:
-					for i := lo; i < hi; i++ {
-						c.spec[i] = powers[powerLimit+quant[i]] * p.gain
+					out := c.spec[lo:hi]
+					for i, v := range quant[lo:hi] {
+						out[i] = powers[powerLimit+int(v)] * p.gain
 					}
 				}
 			}

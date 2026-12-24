@@ -121,10 +121,33 @@ func (a *Audio) description(src io.ReaderAt, b box) error {
 			return ErrInvalid
 		}
 		v := be.Uint16(asc)
+		if v>>11 == 5 || v>>11 == 29 {
+			if len(asc) < 4 || asc[2]>>2&31 != 2 || asc[2]&3 != 0 || asc[3]&128 != 0 {
+				return ErrUnsupported
+			}
+			v = v&0x7f8 | 2<<11
+			a.sbr = true
+		} else if len(asc) >= 5 && be.Uint16(asc[2:]) == 0x56e5 && asc[4]&128 != 0 {
+			a.sbr = true
+		}
 		if v&7 != 0 {
 			return ErrUnsupported
 		}
-		return a.config(int(v>>11), int(v>>7&15), int(v>>3&15))
+		if err := a.config(int(v>>11), int(v>>7&15), int(v>>3&15)); err != nil {
+			return err
+		}
+		if a.sbr {
+			var idx int
+			if be.Uint16(asc)>>11 == 2 {
+				idx = int(asc[4] >> 3 & 15)
+			} else {
+				idx = int(be.Uint16(asc[1:]) >> 7 & 15)
+			}
+			if idx >= len(rates) || rates[idx] != 2*a.SampleRate {
+				return ErrUnsupported
+			}
+		}
+		return nil
 	})
 }
 func (a *Audio) index(src io.ReaderAt, stbl box, media []box) error {
@@ -348,6 +371,13 @@ func (a *Audio) timeline(src io.ReaderAt, edit, movie, media box) error {
 	rate, err := timescale(src, media)
 	if err != nil {
 		return err
+	}
+	if a.sbr && rate == 2*int64(a.SampleRate) {
+		if start&1 != 0 {
+			return ErrUnsupported
+		}
+		start /= 2
+		rate /= 2
 	}
 	if rate != int64(a.SampleRate) {
 		return ErrUnsupported
