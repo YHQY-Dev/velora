@@ -259,6 +259,19 @@ func element(b *cursor, dst []byte, c *packets.LosslessConfig, stride, n int, sl
 	} else if low != 0 {
 		return Invalid
 	}
+	// Common interleaved stereo needs neither an extra bits cursor nor
+	// a per-sample channel mapping loop.
+	if !raw && low == 0 && stride == 2 && ch == 2 && slots[0] == 0 && slots[1] == 1 && c.Depth == 16 {
+		for i, left := range work[:n] {
+			right := work[n+i]
+			if weight != 0 {
+				r := left - (weight * right >> shift)
+				left, right = r+right, r
+			}
+			binary.LittleEndian.PutUint32(dst[4*i:], uint32(uint16(left))|uint32(right)<<16)
+		}
+		return nil
+	}
 	for i := 0; i < n; i++ {
 		if weight != 0 {
 			r := work[i] - (weight * work[n+i] >> shift)

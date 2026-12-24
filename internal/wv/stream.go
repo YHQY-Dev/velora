@@ -370,6 +370,11 @@ func (b *block) decode(dst []byte, ch, depth int) error {
 		if b.channels < ch {
 			x[1] = x[0]
 		}
+		if depth == 16 && ch == 2 {
+			dst[0], dst[1], dst[2], dst[3] = byte(x[0]), byte(x[0]>>8), byte(x[1]), byte(x[1]>>8)
+			dst = dst[4:]
+			continue
+		}
 		for c := 0; c < ch; c++ {
 			v := x[c]
 			if depth == 8 {
