@@ -12,19 +12,20 @@ const ContainerAIFC Container = "aifc"
 var ErrInvalidAIFF = fault.Invalid("velora: invalid AIFF structure")
 var ErrUnsupportedAIFF = fault.Feature("velora: unsupported AIFF encoding or layout")
 
-type aiffReader struct {
-	format  PCMFormat
-	info    StreamInfo
-	src     io.Reader
-	left    int64
-	little  bool
-	buf     [8192]byte
-	pending []byte
-	err     error
+type integerPCM struct {
+	unsigned8 bool
+	format    PCMFormat
+	info      StreamInfo
+	src       io.Reader
+	left      int64
+	little    bool
+	buf       [8192]byte
+	pending   []byte
+	err       error
 }
 
-func (d *aiffReader) Format() PCMFormat { return d.format }
-func (d *aiffReader) Info() StreamInfo  { return d.info }
+func (d *integerPCM) Format() PCMFormat { return d.format }
+func (d *integerPCM) Info() StreamInfo  { return d.info }
 
 // OpenAIFF reads integer AIFF or AIFF-C (NONE and sowt), COMM before SSND.
 func OpenAIFF(src io.Reader) (Decoder, error) { return openAIFF(src, src) }
@@ -57,7 +58,7 @@ func openAIFF(src, original io.Reader) (Decoder, error) {
 	if string(h[:4]) != "FORM" || remaining < 0 {
 		return nil, ErrInvalidAIFF
 	}
-	d := &aiffReader{src: src}
+	d := &integerPCM{src: src}
 	for remaining >= 8 {
 		if e := readHeader(src, h[:8]); e != nil {
 			return nil, e
@@ -119,26 +120,12 @@ func openAIFF(src, original io.Reader) (Decoder, error) {
 			if size > n-8-offset {
 				return nil, ErrInvalidAIFF
 			}
-			if e := skipAIFF(src, offset); e != nil {
+			if e := skipPCM(src, offset); e != nil {
 				return nil, e
 			}
-			d.left = size
-			s, base := seekOrigin(original)
-			if s == nil {
-				return d, nil
-			}
-			return &positioned{Decoder: d, seek: func(frame int64) error {
-				if frame < 0 || frame > d.info.TotalFrames || base+frame*width < base {
-					return ErrFrameRange
-				}
-				if _, e := s.Seek(base+width*frame, io.SeekStart); e != nil {
-					return e
-				}
-				d.src, d.left, d.pending, d.err = s, size-frame*width, nil, nil
-				return nil
-			}}, nil
+			return d.start(original, size), nil
 		}
-		if e := skipAIFF(src, skip); e != nil {
+		if e := skipPCM(src, skip); e != nil {
 			return nil, e
 		}
 	}
@@ -147,7 +134,25 @@ func openAIFF(src, original io.Reader) (Decoder, error) {
 	}
 	return nil, ErrInvalidAIFF
 }
-func skipAIFF(src io.Reader, n int64) error {
+func (d *integerPCM) start(original io.Reader, size int64) Decoder {
+	d.left = size
+	s, base := seekOrigin(original)
+	if s == nil {
+		return d
+	}
+	width := int64(d.format.Channels * d.format.BitsPerSample / 8)
+	return &positioned{Decoder: d, seek: func(frame int64) error {
+		if frame < 0 || frame > d.info.TotalFrames || base+frame*width < base {
+			return ErrFrameRange
+		}
+		if _, e := s.Seek(base+frame*width, io.SeekStart); e != nil {
+			return e
+		}
+		d.src, d.left, d.pending, d.err = s, size-frame*width, nil, nil
+		return nil
+	}}
+}
+func skipPCM(src io.Reader, n int64) error {
 	if n == 0 {
 		return nil
 	}
@@ -157,7 +162,7 @@ func skipAIFF(src io.Reader, n int64) error {
 	}
 	return e
 }
-func (d *aiffReader) Read(dst []byte) (int, error) {
+func (d *integerPCM) Read(dst []byte) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
 	}
@@ -192,14 +197,31 @@ func (d *aiffReader) Read(dst []byte) (int, error) {
 		}
 		d.left -= int64(count)
 		b := d.buf[:count]
-		if w == 1 {
+		if w == 1 && !d.unsigned8 {
 			for i := range b {
 				b[i] ^= 128
 			}
 		} else if !d.little {
-			for i := 0; i < count; i += w {
-				for a, z := i, i+w-1; a < z; a, z = a+1, z-1 {
-					b[a], b[z] = b[z], b[a]
+			// Only whole samples reach this point. Specialize each byte width so
+			// the inner loop has no variable-width reversal or per-sample branch.
+			switch w {
+			case 2:
+				p := b
+				const low = 0x00ff00ff00ff00ff
+				for ; len(p) >= 8; p = p[8:] {
+					x := binary.LittleEndian.Uint64(p)
+					binary.LittleEndian.PutUint64(p, (x&low)<<8|(x>>8)&low)
+				}
+				for ; len(p) >= 2; p = p[2:] {
+					p[0], p[1] = p[1], p[0]
+				}
+			case 3:
+				for p := b; len(p) >= 3; p = p[3:] {
+					p[0], p[2] = p[2], p[0]
+				}
+			case 4:
+				for p := b; len(p) >= 4; p = p[4:] {
+					binary.LittleEndian.PutUint32(p, binary.BigEndian.Uint32(p))
 				}
 			}
 		}
