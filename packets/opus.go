@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/YHQY-Dev/velora/internal/ogg"
+	"github.com/YHQY-Dev/velora/internal/webm"
 )
 
 var ErrInvalid = fault.Invalid("velora: invalid compressed packet stream")
@@ -19,7 +20,7 @@ type Opus struct {
 	PreSkip      uint16
 	OriginalRate uint32
 	GainQ8       int16
-	r            *ogg.Reader
+	r            ogg.Source
 	layout       *Mapping
 }
 
@@ -39,8 +40,29 @@ func OpenOpus(src io.Reader) (*Opus, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := p.Data
-	if len(h) < 19 || string(h[:8]) != "OpusHead" || h[9] == 0 || p.Granule != 0 {
+	if p.Granule != 0 {
+		return nil, ErrInvalid
+	}
+	d, err := opusHeader(r, p.Data)
+	if err != nil {
+		return nil, err
+	}
+	return d.readTags()
+}
+
+// OpenWebMOpus reads the first supported audio track if it is Opus.
+func OpenWebMOpus(src io.ReaderAt, size int64) (*Opus, error) {
+	r, e := webm.Open(src, size)
+	if e != nil {
+		return nil, e
+	}
+	if r.Codec != "A_OPUS" {
+		return nil, ErrUnsupported
+	}
+	return opusHeader(r, r.Private)
+}
+func opusHeader(r ogg.Source, h []byte) (*Opus, error) {
+	if len(h) < 19 || string(h[:8]) != "OpusHead" || h[9] == 0 {
 		return nil, ErrInvalid
 	}
 	if h[8] > 15 || h[18] > 1 || h[9] > 8 || h[18] == 0 && h[9] > 2 {
@@ -64,7 +86,11 @@ func OpenOpus(src io.Reader) (*Opus, error) {
 		}
 		d.layout = m
 	}
-	p, err = r.Next()
+	return d, nil
+}
+func (d *Opus) readTags() (*Opus, error) {
+	le := binary.LittleEndian
+	p, err := d.r.Next()
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +153,13 @@ func (d *Opus) Next() (OpusPacket, error) {
 	}
 	if n == 0 {
 		return OpusPacket{}, ErrInvalid
+	}
+	if w, ok := d.r.(*webm.Reader); ok {
+		w.Samples += int64(n)
+		if w.Padding > 0 {
+			p.EOS = true
+			p.Granule = w.Samples - (w.Padding*48000+500000000)/1000000000
+		}
 	}
 	return OpusPacket{p.Data, n, p.Granule, p.EOS}, nil
 }

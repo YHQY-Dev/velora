@@ -18,6 +18,12 @@ type Packet struct {
 	EOS     bool
 }
 
+// Source supplies codec packets with optional granule positions.
+type Source interface {
+	Next() (Packet, error)
+	PageCheckpoint() func()
+}
+
 type Reader struct {
 	err                 error
 	src                 io.Reader

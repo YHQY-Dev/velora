@@ -8,11 +8,12 @@ import (
 	"github.com/YHQY-Dev/velora/internal/mdct"
 	"github.com/YHQY-Dev/velora/internal/ogg"
 	"github.com/YHQY-Dev/velora/internal/pcm"
+	"github.com/YHQY-Dev/velora/internal/webm"
 )
 
 type Decoder struct {
 	Rate, Channels            int
-	src                       *ogg.Reader
+	src                       ogg.Source
 	books                     []book
 	floors                    []floor
 	residues                  []residue
@@ -56,7 +57,7 @@ func validComments(p []byte) bool {
 	return len(p) > 0 && p[0]&1 != 0
 }
 
-func Open(src *ogg.Reader, id []byte) (*Decoder, error) {
+func Open(src ogg.Source, id []byte) (*Decoder, error) {
 	if len(id) != 30 || string(id[:7]) != "\x01vorbis" || binary.LittleEndian.Uint32(id[7:]) != 0 || id[29]&1 == 0 {
 		return nil, ErrInvalid
 	}
@@ -196,11 +197,21 @@ func (d *Decoder) Skip(frames int64) (int64, error) {
 				count = p.Granule - d.samples
 			}
 		}
+		count -= d.padding()
+		if count < 0 {
+			return d.samples - start, ErrInvalid
+		}
 		d.samples += count
 		d.prev = n
 		d.last = nil
 	}
 	return d.samples - start, nil
+}
+func (d *Decoder) padding() int64 {
+	if w, ok := d.src.(*webm.Reader); ok {
+		return (w.Padding*int64(d.Rate) + 500000000) / 1000000000
+	}
+	return 0
 }
 func (d *Decoder) decode(p ogg.Packet) error {
 	b := &cursor{data: p.Data}
@@ -271,6 +282,10 @@ func (d *Decoder) decode(p ogg.Packet) error {
 		if left < int64(frames) {
 			frames = int(left)
 		}
+	}
+	frames -= int(d.padding())
+	if frames < 0 {
+		return ErrInvalid
 	}
 	for c, x := range d.spectrum {
 		w := d.work[:2*n]
