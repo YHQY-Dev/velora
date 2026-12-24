@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+
+	"github.com/YHQY-Dev/velora/v2/internal/pcm"
 )
 
 // FloatDecoder reads interleaved samples, not bytes or frames. Unit amplitude
@@ -33,6 +35,9 @@ func floatOutput(d Decoder) (FloatDecoder, error) {
 	}
 	if w, ok := base.(*waveReader); ok && w.fp != nil {
 		w.fp.native = true
+	}
+	if b, ok := base.(*broadcastStream); ok {
+		b.native = true
 	}
 	switch x := d.(type) {
 	case mp3Stream:
@@ -119,9 +124,7 @@ func (d *floatStream) Read(out []float32) (int, error) {
 			out[i] = float32(int(b[i])-128) / 128
 		}
 	case 2:
-		for i := range out {
-			out[i] = float32(int16(le.Uint16(b[2*i:]))) / 32768
-		}
+		pcm.Float16(out, b)
 	case 3:
 		for i := range out {
 			p := b[3*i:]

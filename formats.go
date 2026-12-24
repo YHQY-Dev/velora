@@ -27,6 +27,13 @@ type FloatMP3 interface {
 }
 
 const (
+	CodecAC3          = decode.CodecAC3
+	CodecEAC3         = decode.CodecEAC3
+	CodecWMA          = decode.CodecWMA
+	ContainerAC3      = decode.ContainerAC3
+	ContainerEAC3     = decode.ContainerEAC3
+	ContainerASF      = decode.ContainerASF
+	ContainerMatroska = decode.ContainerMatroska
 	CodecAAC          = decode.CodecAAC
 	CodecALAC         = decode.CodecALAC
 	CodecAPE          = decode.CodecAPE
