@@ -1,4 +1,4 @@
-// Package webm demultiplexes the first supported audio track without indexing
+// Package webm demultiplexes a selected audio track without indexing
 // media payloads. Element extents are always relative to the enclosing master.
 package webm
 
@@ -6,6 +6,7 @@ import (
 	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"github.com/YHQY-Dev/velora/v2/internal/ogg"
 	"io"
+	"math"
 	"math/bits"
 )
 
@@ -97,7 +98,24 @@ func (r *Reader) number(s span) (uint64, error) {
 	}
 	return x, e
 }
-func Open(src io.ReaderAt, size int64) (*Reader, error) {
+
+type Track struct {
+	Codec, Language      string
+	Default, Supported   bool
+	SampleRate, Channels int
+}
+
+func Open(src io.ReaderAt, size int64) (*Reader, error) { return OpenTrack(src, size, -1) }
+func OpenTrack(src io.ReaderAt, size int64, index int) (*Reader, error) {
+	return parse(src, size, index, nil)
+}
+func Tracks(src io.ReaderAt, size int64) ([]Track, error) {
+	var out []Track
+	_, err := parse(src, size, -1, &out)
+	return out, err
+}
+func parse(src io.ReaderAt, size int64, index int, out *[]Track) (*Reader, error) {
+	count := 0
 	r := &Reader{src: src}
 	file := span{0, size}
 	id, header, e := r.element(&file)
@@ -151,7 +169,7 @@ func Open(src io.ReaderAt, size int64) (*Reader, error) {
 				return nil, e
 			}
 			if id == 0xae {
-				if e := r.entry(t); e != nil {
+				if e := r.entry(t, index, &count, out); e != nil {
 					return nil, e
 				}
 				if r.track != 0 {
@@ -159,13 +177,59 @@ func Open(src io.ReaderAt, size int64) (*Reader, error) {
 				}
 			}
 		}
+		if out != nil && count > 0 {
+			return r, nil
+		}
+		if index >= count {
+			return nil, fault.TrackRange
+		}
+		return nil, unsupported
 	}
 	return nil, unsupported
 }
-func (r *Reader) entry(s span) error {
+func (r *Reader) audioInfo(s span, t *Track) error {
+	for s.pos < s.end {
+		id, v, err := r.element(&s)
+		if err != nil {
+			return err
+		}
+		switch id {
+		case 0x9f:
+			n, e := r.number(v)
+			if e != nil {
+				return e
+			}
+			if n == 0 || n > 255 {
+				return invalid
+			}
+			t.Channels = int(n)
+		case 0xb5:
+			n, e := r.number(v)
+			if e != nil {
+				return e
+			}
+			var rate float64
+			switch v.end - v.pos {
+			case 4:
+				rate = float64(math.Float32frombits(uint32(n)))
+			case 8:
+				rate = math.Float64frombits(n)
+			default:
+				return invalid
+			}
+			if rate >= 1 && rate <= 1<<30 && rate == math.Trunc(rate) {
+				t.SampleRate = int(rate)
+			}
+		}
+	}
+	return nil
+}
+func (r *Reader) entry(s span, index int, count *int, out *[]Track) error {
+	track := Track{Default: true}
+	var ietf string
 	var num, kind uint64
 	var codec string
-	var priv span
+	var priv, audio span
 	encoded := false
 	for s.pos < s.end {
 		id, v, e := r.element(&s)
@@ -173,6 +237,18 @@ func (r *Reader) entry(s span) error {
 			return e
 		}
 		switch id {
+		case 0x88:
+			var value uint64
+			value, e = r.number(v)
+			track.Default = value != 0
+		case 0x22b59c, 0x22b59d:
+			var data []byte
+			data, e = r.read(v, 256)
+			if id == 0x22b59d {
+				ietf = string(data)
+			} else {
+				track.Language = string(data)
+			}
 		case 0xd7:
 			num, e = r.number(v)
 		case 0x83:
@@ -181,6 +257,8 @@ func (r *Reader) entry(s span) error {
 			var b []byte
 			b, e = r.read(v, 256)
 			codec = string(b)
+		case 0xe1:
+			audio = v
 		case 0x63a2:
 			priv = v
 		case 0x6d80:
@@ -190,14 +268,34 @@ func (r *Reader) entry(s span) error {
 			return e
 		}
 	}
-	if kind != 2 || codec != "A_OPUS" && codec != "A_VORBIS" {
+	if kind != 2 {
 		return nil
 	}
-	if encoded {
-		return unsupported
+	if *count >= 256 {
+		return fault.Limit
 	}
+	current := *count
+	(*count)++
 	if num == 0 {
 		return invalid
+	}
+	if ietf != "" {
+		track.Language = ietf
+	}
+	track.Codec = codec
+	track.Supported = !encoded && (codec == "A_OPUS" || codec == "A_VORBIS")
+	if out != nil {
+		if err := r.audioInfo(audio, &track); err != nil {
+			return err
+		}
+		*out = append(*out, track)
+		return nil
+	}
+	if index >= 0 && index != current || index < 0 && !track.Supported {
+		return nil
+	}
+	if !track.Supported {
+		return unsupported
 	}
 	r.track, r.Codec = num, codec
 	p, e := r.read(priv, 4<<20)

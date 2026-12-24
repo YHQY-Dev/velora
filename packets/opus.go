@@ -52,7 +52,12 @@ func OpenOpus(src io.Reader) (*Opus, error) {
 
 // OpenWebMOpus reads the first supported audio track if it is Opus.
 func OpenWebMOpus(src io.ReaderAt, size int64) (*Opus, error) {
-	r, e := webm.Open(src, size)
+	return OpenWebMOpusTrack(src, size, -1)
+}
+
+// OpenWebMOpusTrack selects an audio index; -1 selects the first supported track.
+func OpenWebMOpusTrack(src io.ReaderAt, size int64, index int) (*Opus, error) {
+	r, e := webm.OpenTrack(src, size, index)
 	if e != nil {
 		return nil, e
 	}

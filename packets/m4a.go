@@ -3,6 +3,7 @@ package packets
 import (
 	"encoding/binary"
 	"github.com/YHQY-Dev/velora/v2/internal/aac/pce"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"io"
 )
 
@@ -50,7 +51,7 @@ func scan(src io.ReaderAt, parent box, visit func(box) error) error {
 }
 func payload(src io.ReaderAt, b box) ([]byte, error) {
 	if b.end-b.start > 16<<20 {
-		return nil, ErrUnsupported
+		return nil, fault.Limit
 	}
 	p := make([]byte, int(b.end-b.start))
 	_, e := src.ReadAt(p, b.start)
@@ -280,6 +281,7 @@ func M4ATrackCount(src io.ReaderAt, size int64) (int, error) {
 }
 
 type movieIndex struct {
+	tracks         []box
 	media          []box
 	count          int
 	selected, mvhd box
@@ -348,7 +350,10 @@ func readMovie(src io.ReaderAt, size int64, index int) (movieIndex, error) {
 		}
 		if sound {
 			if m.count >= 256 {
-				return ErrUnsupported
+				return fault.Limit
+			}
+			if index == -2 {
+				m.tracks = append(m.tracks, b)
 			}
 			if m.count == index {
 				m.selected = b
@@ -367,7 +372,7 @@ func OpenM4ATrack(src io.ReaderAt, size int64, index int) (*Audio, error) {
 		return nil, e
 	}
 	if index < 0 || index >= m.count {
-		return nil, ErrInvalid
+		return nil, fault.TrackRange
 	}
 	var edit, mdhd box
 	parent := m.selected
