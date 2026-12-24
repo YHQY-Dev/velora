@@ -12,7 +12,7 @@ import (
 // encoder lookahead: both pre-skip and EOS granules use the 48 kHz clock.
 type Decoder struct {
 	src        *packets.Opus
-	speech     speech
+	speech     *speech // CELT-only music never needs SILK history
 	transform  transform
 	position   int64
 	first      bool
@@ -67,14 +67,14 @@ func (d *Decoder) Checkpoint() func() {
 			d.first = true
 			d.position = 0
 			d.mode = 0
-			d.speech = speech{}
+			d.speech = nil
 			d.transform = transform{plans: d.transform.plans}
 		}
 	}
 	// Leaving CELT resets SILK before it can be used again.
 	var voice *speech
-	if d.mode != 3 {
-		v := d.speech
+	if d.mode != 3 && d.speech != nil {
+		v := *d.speech
 		voice = &v
 	}
 	state := d.transform
@@ -84,9 +84,12 @@ func (d *Decoder) Checkpoint() func() {
 		reset()
 		d.pending = nil
 		if voice != nil {
-			d.speech = *voice
+			if d.speech == nil {
+				d.speech = new(speech)
+			}
+			*d.speech = *voice
 		} else {
-			d.speech = speech{}
+			d.speech = nil
 		}
 		plans := d.transform.plans
 		d.transform = state
@@ -247,8 +250,12 @@ func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) erro
 	r := NewRange(f)
 	render := d.renderChannels(ch)
 	mode := 1 + flag(config >= 12) + flag(config >= 16)
-	if mode != 3 && d.mode == 3 {
-		d.speech = speech{}
+	if mode != 3 && (d.mode == 3 || d.speech == nil) {
+		if d.speech == nil {
+			d.speech = new(speech)
+		} else {
+			*d.speech = speech{}
+		}
 	}
 	var extra []byte
 	leading := false

@@ -4,12 +4,32 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"math/bits"
+	"sync"
 
 	"github.com/YHQY-Dev/velora/v2/internal/mdct"
 	"github.com/YHQY-Dev/velora/v2/internal/ogg"
 	"github.com/YHQY-Dev/velora/v2/internal/pcm"
 	"github.com/YHQY-Dev/velora/v2/internal/webm"
 )
+
+// Identification restricts block sizes to powers of two from 64 to 8192.
+var windows [13]struct {
+	once   sync.Once
+	values []float64
+}
+
+func sharedWindow(n int) []float64 {
+	w := &windows[bits.TrailingZeros(uint(n))]
+	w.once.Do(func() {
+		w.values = make([]float64, n)
+		for j := range w.values {
+			s := math.Sin(math.Pi * .5 * (float64(j) + .5) / float64(n))
+			w.values[j] = math.Sin(math.Pi * .5 * s * s)
+		}
+	})
+	return w.values
+}
 
 type Decoder struct {
 	Rate, Channels int
@@ -93,13 +113,9 @@ func Open(src ogg.Source, id []byte) (*Decoder, error) {
 		}
 	}
 	d.half = [2]int{1 << (small - 1), 1 << (big - 1)}
+	d.plans = mdct.Pair(d.half[0], d.half[1])
 	for i, n := range d.half {
-		d.plans[i] = mdct.New(n)
-		d.win[i] = make([]float64, n)
-		for j := range d.win[i] {
-			s := math.Sin(math.Pi * .5 * (float64(j) + .5) / float64(n))
-			d.win[i][j] = math.Sin(math.Pi * .5 * s * s)
-		}
+		d.win[i] = sharedWindow(n)
 	}
 	n := d.half[1]
 	planes := make([][]float64, 3*d.Channels)

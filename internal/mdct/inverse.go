@@ -32,6 +32,13 @@ func New(n int) *Plan {
 	return &Plan{basis: b, work: make([]complex128, n/2)}
 }
 
+// Pair shares scratch between mutually exclusive short and long windows.
+func Pair(short, long int) [2]*Plan {
+	work := make([]complex128, long/2)
+	pair := [2]Plan{{coefficients(short), work[:short/2]}, {coefficients(long), work}}
+	return [2]*Plan{&pair[0], &pair[1]}
+}
+
 // CELTPlans share scratch within a single serial CELT synthesis path.
 func CELTPlans() (plans [4]*Plan) {
 	work := make([]complex128, 480)

@@ -65,7 +65,8 @@ type synthesis struct {
 }
 
 func (s *synthesis) init() {
-	s.large, s.small = mdct.New(1024), mdct.New(128)
+	plans := mdct.Pair(128, 1024)
+	s.small, s.large = plans[0], plans[1]
 }
 
 // Render accepts natural-order, dequantized spectra. For EightShort the
