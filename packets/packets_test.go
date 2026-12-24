@@ -72,6 +72,9 @@ func FuzzPackets(f *testing.F) {
 	f.Add([]byte{255, 241, 80, 128, 1, 31, 252, 224})
 	f.Fuzz(func(t *testing.T, p []byte) {
 		_ = opusDuration(p)
+		_, _, _ = speexHeader(p)
+		_ = validSpeexComment(p)
+		_, _ = OpenSpeex(bytes.NewReader(p))
 		_, _ = OpenADTS(bytes.NewReader(p))
 		_, _ = OpenM4A(bytes.NewReader(p), int64(len(p)))
 	})

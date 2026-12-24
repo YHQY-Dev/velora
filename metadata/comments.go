@@ -71,6 +71,11 @@ func (r *reader) ogg() error {
 				return err
 			}
 		}
+	case bytes.HasPrefix(first.Data, []byte("Speex   ")):
+		if len(first.Data) < 80 || int64(le.Uint32(first.Data[32:])) != int64(len(first.Data)) {
+			return ErrInvalid
+		}
+		tag = ""
 	case bytes.HasPrefix(first.Data, []byte("OpusHead")):
 		tag = "OpusTags"
 	case bytes.HasPrefix(first.Data, []byte("\x01vorbis")):
