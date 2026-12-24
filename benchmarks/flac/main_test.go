@@ -9,7 +9,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 	"github.com/mewkiz/flac"
 	"github.com/tphakala/go-flac/pcm"
 )

@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 // Broad guard rails complement the five-pair comparison. MemStats covers

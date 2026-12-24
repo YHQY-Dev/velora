@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 // Compiled as a single test file against each checkout, including before

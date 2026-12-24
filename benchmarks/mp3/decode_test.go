@@ -2,7 +2,7 @@ package compare
 
 import (
 	"bytes"
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 	gen "github.com/gen2brain/mp3"
 	tph "github.com/tphakala/go-mp3"
 	"io"

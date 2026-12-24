@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 func checkFloat(t *testing.T, data, pcm []byte, channels int) {
@@ -21,7 +21,7 @@ func checkFloat(t *testing.T, data, pcm []byte, channels int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := d.(velora.SeekableFloatMP3)
+	s := d.(velora.SeekableFloatDecoder)
 	var buf [773]float32
 	var samples []float32
 	for {
@@ -34,7 +34,7 @@ func checkFloat(t *testing.T, data, pcm []byte, channels int) {
 			t.Fatal(n, e)
 		}
 	}
-	if len(samples)*2 != len(pcm) || d.Channels() != channels {
+	if len(samples)*2 != len(pcm) || d.Info().Channels != channels {
 		t.Fatal("float format or length mismatch")
 	}
 	for i, v := range samples {

@@ -9,8 +9,8 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2"
+	"github.com/YHQY-Dev/velora/v2/packets"
 	"github.com/gen2brain/aac"
 	"github.com/gen2brain/mp3"
 	"github.com/jfreymuth/oggvorbis"

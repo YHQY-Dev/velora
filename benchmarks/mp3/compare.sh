@@ -56,7 +56,10 @@ fi
 for build in base candidate; do
   dir=$root
   if [[ $build == base ]]; then dir=$base; fi
-  (cd "$dir" && go test -c -o "$tmp/$build.exe" "$root/benchmarks/mp3/stream_test.go")
+  # Resolve each checkout's module path, including pre-v2 baselines.
+  module=$(cd "$dir" && go list -m -f '{{.Path}}')
+  awk -v mod="$module" '{sub(/"github.com\/YHQY-Dev\/velora\/v2"/, "\"" mod "\""); print}' "$root/benchmarks/mp3/stream_test.go" > "$tmp/stream_test.go"
+  (cd "$dir" && go test -c -o "$tmp/$build.exe" "$tmp/stream_test.go")
   "$tmp/$build.exe" -test.bench=Stream -test.cpu=1 -test.benchtime=1x >/dev/null
   : > "$out/$build.txt"
 done
