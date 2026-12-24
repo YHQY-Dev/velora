@@ -78,3 +78,29 @@ MP3 和 ADTS 需要扫描至少 8 秒时，使用 8 KiB 预读合并连续的小
 ### 变换与 PCM
 
 对 Opus 扫描采样，`unrank` 自身占 15.55%，`Plan.Inverse` 累计占 8.36%，其中 `combine` 累计占 4.52%。两脉冲直接求解与无分支符号实验未给整段定位带来稳定收益，移除实验实现，保留枚举测试。混合基 FFT 将旋转系数按蝶形计算次序预排，三轮交替中位数，960 点逆变换 2083 → 2016 ns，480 点 958.2 → 939.6 ns，120 点 224.9 → 223.4 ns。仅代表微基准。现有 AMD64 优化路径和 `purego` 的 Float16 / Float24 转换短测分别为 183.5 / 1552 ns、223.8 / 2090 ns，本轮未新增汇编。
+
+## 稳定性与原生计算验证（基线 `0f8344a`）
+
+### 差分与流式分配
+
+- 192 kHz 六声道无损对照直接使用编码前的 59,520 帧整数 PCM，避免外部解码器成功退出但返回空数据。IMA 按 `fact` 截断后用独立的逐样本计算检查 FFmpeg 的两种舍入方式；Velora 仍须逐字节符合分项移位算法。FFmpeg 4.2.2 和 9.0.2 均通过 `TestVoiceReference` 和 `TestHighRateSurround`。
+- Windows AMD64，`bash benchmarks/mp3/compare.sh <baseline> <output> MP3`，五轮交替，双声道 36,288 → 4,162 B/op，单声道 20,032 → 4,161 B/op，均由 5 降到 3 allocs/op。配对耗时中位数分别为 -1.53%、-2.14%。只代表不带 Xing 的顺序 S16 解码，且复用了已预热的工作区。首次读取、并发实例或 GC 清空 `sync.Pool` 后仍可能分配；不是峰值内存。可定位及浮点解码不借用该池。
+
+### 播放压力
+
+- `TestPlaybackStress` 对 MP3、FLAC、AAC、Opus、Vorbis 各运行四个独立游标，每个做 192 次随机及正反向短拖动，逐字节对照顺序输出；另测空读、分片、最后一次同时返回数据和 EOF。使用 `go test -race -run '^(TestPlaybackStress|TestPipeLifetime|TestShortForwardSeek)$' ./internal/layer3 ./tests` 复测，需要 `FFMPEG` 和支持 race 的编译环境。
+- `LONG_STREAM=1 VELORA_SOAK=1` 下，FLAC、Ogg FLAC、MP3、Vorbis、Opus、AAC 各读取 8 遍 15 分钟音频。预热后 7 遍累计分配 5,400–22,232 字节，未观察到自动 GC，强制回收后最大净增长 3,264 字节。这是测试进程统计，不是单解码器内存上限。
+- `VELORA_LATENCY=full` 的 30、60、180 分钟 × 四种格式均完成。下表为本轮开发期间的 180 分钟采样，99% 冷跳后 100 次往返，含读出首个样本；非隔离计时，不作为回归阈值。
+
+| 格式 | 冷跳 | 热跳 P95 | 输入 P95 |
+|---|---:|---:|---:|
+| MP3 | 54.4 ms | 0.97 ms | 278,528 B |
+| ADTS AAC | 878.5 ms | 4.87 ms | 565,248 B |
+| Vorbis | 212.4 ms | 1.58 ms | 534,089 B |
+| Opus | 12.33 s | 228.54 ms | 1,705,786 B |
+
+Opus 跳包仍需推进预测状态。上述长距离定位仅测延迟与输入量，不能代替短曲逐样本对照。
+
+### ARM64
+
+FLAC 的前 12 个 LPC 系数按需预载，MP3 单次遍历合成窗的 32 个输出，Opus、AAC、Vorbis 共用的逆变换按四个复数蝶形展开。Linux ARM64 交叉构建及三个内核的指令模拟对照通过，模拟不提供真实性能数据。`benchmarks/kernels.sh` 在同一原生运行器上交替测量两个检出版本各三轮，输出 `results/kernels/`。在原生测量前不推断加速幅度。
