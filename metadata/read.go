@@ -21,6 +21,10 @@ var le = binary.LittleEndian
 // Tags contains the first nonempty value of each field. Track and Disc retain
 // totals such as 3/12. Cover contains encoded bytes, never decoded pixels.
 type Tags struct {
+	// Artists and Genres retain repeated values in tag order.
+	Artists, Genres []string
+	// Gapless is descriptive only; decoding never applies this trim again.
+	Gapless                                                                      *Trim
 	Pictures                                                                     []Picture
 	CueSheet                                                                     string
 	Title, Artist, Album, AlbumArtist, Track, Disc, Date, Genre, Lyrics, Comment string
@@ -126,6 +130,12 @@ func (r *reader) scan() error {
 		if n < 0 {
 			return ErrInvalid
 		}
+		if (r.SkipPictures || r.SkipChapters || r.SkipLyrics) && (h[3] == 3 || h[3] == 4) && h[5] == 0 {
+			if e := r.sparseID3(h[3], int64(n)); e != nil {
+				return e
+			}
+			return r.tail()
+		}
 		b, e := r.at(10, int64(n))
 		if e != nil {
 			return e
@@ -161,10 +171,20 @@ func (r *reader) tail() error {
 }
 func (r *reader) set(key, value string) {
 	var p *string
+	value = strings.Trim(value, " \t\r\n\x00")
+	if value == "" {
+		return
+	}
 	switch strings.ToUpper(key) {
+	case "ITUNSMPB":
+		if r.Gapless == nil {
+			r.Gapless = parseTrim(value)
+		}
+		return
 	case "TITLE":
 		p = &r.Title
 	case "ARTIST":
+		r.Artists = append(r.Artists, strings.Clone(value))
 		p = &r.Artist
 	case "ALBUM":
 		p = &r.Album
@@ -177,6 +197,7 @@ func (r *reader) set(key, value string) {
 	case "DATE", "YEAR":
 		p = &r.Date
 	case "GENRE":
+		r.Genres = append(r.Genres, strings.Clone(value))
 		p = &r.Genre
 	case "CUESHEET":
 		p = &r.CueSheet
@@ -199,7 +220,7 @@ func (r *reader) set(key, value string) {
 		return
 	}
 	if *p == "" {
-		*p = strings.Clone(strings.Trim(value, " \t\r\n\x00"))
+		*p = strings.Clone(value)
 	}
 }
 func (r *reader) picture(mime string, b []byte, front bool) {

@@ -16,7 +16,7 @@ type Lyric struct {
 	Text string
 }
 
-// Chapter holds ID3 chapter timing. End is -1 for an unspecified end.
+// Chapter holds ID3 or MP4 chapter timing. End is -1 for an unspecified end.
 type Chapter struct {
 	ID, Title  string
 	Start, End time.Duration

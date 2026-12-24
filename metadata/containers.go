@@ -135,6 +135,12 @@ func (r *reader) mp4(pos, end int64, level int) error {
 				return ErrInvalid
 			}
 			e = r.mp4(start+4, limit, 3)
+		case level == 2 && kind == "chpl" && !r.SkipChapters:
+			var b []byte
+			b, e = r.at(start, limit-start)
+			if e == nil {
+				e = r.neroChapters(b)
+			}
 		case level == 3 && kind == "ilst":
 			e = r.mp4(start, limit, 4)
 		case level == 4 && appleKeys[kind] != "" && !(r.SkipPictures && kind == "covr") && !(r.SkipLyrics && appleKeys[kind] == "LYRICS"):
