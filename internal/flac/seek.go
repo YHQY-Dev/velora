@@ -1,6 +1,7 @@
 package flac
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"sort"
@@ -21,6 +22,7 @@ type checkpoint struct {
 }
 
 type seekIndex struct {
+	probe  bufio.Reader
 	source io.ReadSeeker
 	offset int64
 	points []checkpoint
@@ -30,6 +32,12 @@ type seekIndex struct {
 
 func (r *Reader) EnableSeek(src io.ReadSeeker, base int64) {
 	r.index = &seekIndex{source: src, offset: base, stride: 32, limit: 4096, points: []checkpoint{{offset: base}}}
+	// Keep small probes for binary search, but amortize file reads across
+	// multiple frames on longer tracks. Open has not read any frame yet.
+	if r.total > 8*uint64(r.Rate) {
+		r.index.probe = r.src
+		r.src = *bufio.NewReaderSize(src, 32<<10)
+	}
 }
 
 func (r *Reader) ConfigureIndex(limit, scale int) {
@@ -57,11 +65,23 @@ func (r *Reader) SeekFrame(frame int64) error {
 	if frame < 0 || r.total != 0 && target > r.total {
 		return ErrFrameRange
 	}
+	if r.terminal == nil && target <= r.decoded {
+		n := (r.decoded - target) * uint64(r.Channels*r.Bytes())
+		if n <= uint64(r.bufferedBytes) {
+			r.pending = r.pcm[r.bufferedBytes-int(n) : r.bufferedBytes]
+			return nil
+		}
+	}
+	r.bufferedBytes = 0
 	s := r.index
 	i := sort.Search(len(s.points), func(i int) bool { return s.points[i].sample > target }) - 1
 	at := s.points[i]
 	if target-at.sample > uint64(8*r.maxBlock) && r.minBlock == r.maxBlock {
-		at = r.locate(at, target)
+		var end int64
+		if i+1 < len(s.points) {
+			end = s.points[i+1].offset
+		}
+		at = r.locate(at, target, end)
 	}
 	if _, err := s.source.Seek(at.offset, io.SeekStart); err != nil {
 		return err

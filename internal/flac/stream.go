@@ -21,6 +21,7 @@ type Reader struct {
 	variable, short        bool
 	samples                []int64
 	pcm                    []byte
+	bufferedBytes          int
 	pending                []byte
 	terminal               error
 	Digest                 [16]byte
@@ -161,10 +162,14 @@ func (r *Reader) decodeInto(dst []byte) error {
 	}
 	size := n * r.Channels * r.Bytes()
 	if len(dst) < size {
-		if len(r.pcm) < n*r.Channels*r.Bytes() {
+		if len(r.pcm) < size {
 			r.pcm = make([]byte, len(r.samples)*r.Bytes())
 		}
 		dst = r.pcm
+		r.bufferedBytes = size
+	} else {
+		// The caller owns dst and may overwrite it immediately.
+		r.bufferedBytes = 0
 	}
 	if err := r.pack(dst[:size], n, layout); err != nil {
 		return err
