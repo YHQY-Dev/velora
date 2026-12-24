@@ -78,7 +78,7 @@ func TestWavePackBlock(t *testing.T) {
 	if _, e := v.Open(bytes.NewReader(p)); !errors.Is(e, v.ErrCorrupt) {
 		t.Fatal(e)
 	}
-	p[24] |= 8
+	p[24] |= 0x80 // floating-point blocks remain unsupported
 	if _, e := v.Open(bytes.NewReader(p)); !errors.Is(e, v.ErrUnsupported) {
 		t.Fatal(e)
 	}

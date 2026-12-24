@@ -91,12 +91,16 @@ func (m *medians) interval(zone int) (uint32, uint32) {
 
 type entropy struct {
 	bitstream
+	hybrid       hybrid
 	levels       [2]medians
 	carry, zeros int
 }
 
 func (e *entropy) sample(ch int) int32 {
 	if e.zeros > 0 {
+		if e.hybrid.bitrate {
+			e.hybrid.observe(ch, 0)
+		}
 		e.zeros--
 		if e.zeros == 0 {
 			e.zeros = -1
@@ -106,6 +110,9 @@ func (e *entropy) sample(ch int) int32 {
 	if e.zeros == 0 && e.carry == 0 && e.levels[0][0] < 2 && e.levels[1][0] < 2 {
 		n := e.extended()
 		if n > 0 {
+			if e.hybrid.bitrate {
+				e.hybrid.observe(ch, 0)
+			}
 			e.levels = [2]medians{}
 			e.zeros = n - 1
 			if n == 1 {
@@ -127,6 +134,14 @@ func (e *entropy) sample(ch int) int32 {
 		e.carry = 0
 	}
 	base, size := e.levels[ch].interval(zone)
-	x := int32(base + e.bounded(size))
+	var x int32
+	if e.hybrid.channels > 0 {
+		x = int32(e.midpoint(ch, base, size))
+		if e.hybrid.bitrate {
+			e.hybrid.observe(ch, uint32(x))
+		}
+	} else {
+		x = int32(base + e.bounded(size))
+	}
 	return x ^ -int32(e.read(1))
 }

@@ -1,4 +1,4 @@
-// Package wv decodes WavPack 4/5 lossless integer blocks.
+// Package wv decodes WavPack 4/5 integer lossless and hybrid base blocks.
 package wv
 
 import (
@@ -98,7 +98,7 @@ func (s *Stream) readHeader() error {
 		return invalid
 	}
 	flags := le.Uint32(h[24:])
-	if flags&0x1800 != 0x1800 || flags&0x80000088 != 0 {
+	if flags&0x1800 != 0x1800 || flags&0x80000080 != 0 {
 		return unsupported
 	}
 	return nil
@@ -182,6 +182,13 @@ func (b *block) parse(p []byte, rate *int) error {
 			seed = v
 		case 5:
 			stats = v
+		case 6:
+			if b.flags&8 == 0 || b.hybrid.channels != 0 {
+				return invalid
+			}
+			if err := b.hybrid.init(v, b.flags, b.channels); err != nil {
+				return err
+			}
 		case 9:
 			if len(v) != 4 {
 				return invalid
@@ -205,6 +212,9 @@ func (b *block) parse(p []byte, rate *int) error {
 				return unsupported
 			}
 		}
+	}
+	if b.flags&8 != 0 && b.hybrid.channels == 0 {
+		return invalid
 	}
 	if len(p) > 0 || len(b.data) == 0 || b.extra[0] > 31 || b.extra[0] > 0 && b.ext.data == nil {
 		return invalid
@@ -242,6 +252,17 @@ func (b *block) decode(dst []byte, ch, depth int) error {
 				v = (v+1)<<o - 1
 			} else if d := b.extra[3]; d != 0 {
 				v = (v+(v&1))<<d - (v & 1)
+			}
+			if b.flags&8 != 0 {
+				if int(shift) >= depth {
+					return invalid
+				}
+				max := int32((uint32(1) << (depth - 1 - int(shift))) - 1)
+				if v > max {
+					v = max
+				} else if v < ^max {
+					v = ^max
+				}
 			}
 			x[c] = v << shift
 		}
