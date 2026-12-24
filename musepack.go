@@ -43,7 +43,6 @@ func openMusepack(src, original io.Reader, prefix int64) (Decoder, error) {
 			return ErrFrameRange
 		}
 		d.Decoder = next
-		_, e = io.CopyN(io.Discard, next, n*int64(next.Channels*2))
-		return e
+		return next.Skip(n)
 	}}, nil
 }

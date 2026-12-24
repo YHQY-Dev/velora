@@ -156,6 +156,12 @@ func (d *Decoder) frame() error {
 	if d.remaining == 0 && d.r.remaining() >= 8 {
 		return invalid
 	}
+	// Noise synthesis advances in readSV8. Only the preceding 960 V
+	// entries are needed for a new frame, so retain one frame of preroll.
+	if d.skip >= 2*1152 {
+		d.skip -= 1152
+		return nil
+	}
 	d.requantize()
 	var out [1152]float32
 	for c := 0; c < d.Channels; c++ {
@@ -182,6 +188,19 @@ func (d *Decoder) frame() error {
 	d.pending = d.pcm[d.skip*width : (d.skip+n)*width]
 	d.skip = 0
 	d.left -= n
+	return nil
+}
+
+// Skip advances a freshly opened stream without packing discarded PCM.
+func (d *Decoder) Skip(frames int64) error {
+	d.skip += frames
+	d.left -= frames
+	for d.skip >= 1152 {
+		if err := d.frame(); err != nil {
+			d.err = err
+			return err
+		}
+	}
 	return nil
 }
 func (d *Decoder) Read(p []byte) (int, error) {
