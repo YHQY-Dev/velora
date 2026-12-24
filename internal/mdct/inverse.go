@@ -132,13 +132,19 @@ func (p *Plan) Inverse(in, out []float64) {
 	if p.phase != nil {
 		span /= 15
 	}
-	// The first butterfly has a unit root. Avoid complex multiplication
-	// and constructing a pair of single-element slices per butterfly.
-	for i := 0; i < m; i += 2 {
-		a, b := w[i], w[i+1]
-		w[i], w[i+1] = a+b, a-b
+	// Fuse the first two stages while each group is still in registers.
+	// Use the same rounded root as the general butterfly.
+	if span == 2 {
+		w[0], w[1] = w[0]+w[1], w[0]-w[1]
+	} else {
+		root := p.roots[3]
+		for i := 0; i < m; i += 4 {
+			a, b, c, d := w[i], w[i+1], w[i+2], w[i+3]
+			x, y, u, v := a+b, a-b, c+d, (c-d)*root
+			w[i], w[i+1], w[i+2], w[i+3] = x+u, y+v, x-u, y-v
+		}
 	}
-	for h := 2; h < span; h *= 2 {
+	for h := 4; h < span; h *= 2 {
 		roots := p.roots[h : 2*h]
 		if accelerated {
 			stage(&w[0], &roots[0], h, m)

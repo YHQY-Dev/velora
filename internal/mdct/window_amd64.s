@@ -3,7 +3,7 @@
 #include "textflag.h"
 
 // Consume the old overlap before storing the reversed right window.
-TEXT ·window(SB),NOSPLIT,$0-56
+TEXT ·window(SB),NOSPLIT,$0-64
  MOVQ w+0(FP), AX
  MOVQ overlap+8(FP), BX
  MOVQ left+16(FP), CX
@@ -12,7 +12,7 @@ TEXT ·window(SB),NOSPLIT,$0-56
  MOVQ n+40(FP), R8
  SHLQ $3,R8
  LEAQ -32(DX)(R8*1),DX
- LEAQ (AX)(R8*1),R9
+ MOVQ tail+56(FP), R9
  VBROADCASTSD scale+48(FP), Y0
  XORQ SI, SI
 loop:

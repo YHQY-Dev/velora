@@ -2,4 +2,6 @@
 
 package mdct
 
-func window(w, overlap, left, right, out *float64, n int, scale float64) { panic("unreachable") }
+func window(w, overlap, left, right, out *float64, n int, scale float64, tail *float64) {
+	panic("unreachable")
+}

@@ -3,7 +3,7 @@
 #include "textflag.h"
 
 // Process two doubles per iteration. Read the old overlap before replacing it.
-TEXT ·window(SB),NOSPLIT,$0-56
+TEXT ·window(SB),NOSPLIT,$0-64
  MOVD w+0(FP), R0
  MOVD overlap+8(FP), R1
  MOVD left+16(FP), R2
@@ -12,7 +12,7 @@ TEXT ·window(SB),NOSPLIT,$0-56
  MOVD n+40(FP), R5
  MOVD scale+48(FP), R6
  VDUP R6, V0.D2
- ADD R5<<3, R0, R7
+ MOVD tail+56(FP), R7
  ADD R5<<3, R3, R3
 loop:
  SUB $16, R3
