@@ -6,7 +6,55 @@ Run the codec matrix from the repository root with FFmpeg on `PATH`:
 FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$' -benchmem ./tests
 ```
 
-The matrix reports `Probe` input bytes and logical `ReadAt` calls, plus `First`, `Decode`, `ColdSeek` and `WarmSeek`. `WarmSeek` alternates between 90% and 30% after a complete pass, rather than re-reading the same buffered frame. Use `-cpu=1` for comparable runs. CI checks the `B/op` ceilings in [matrix.awk](matrix.awk) for twelve inputs; these are allocation budgets, not RSS or latency guarantees. [v2.1.0 measurements](../docs/release/v2.1.0.md) include the test conditions and caveats.
+The matrix reports `Probe` input bytes and logical `ReadAt` calls, plus `First`, `Decode`, `ColdSeek` and `WarmSeek`. `WarmSeek` alternates between 90% and 30% after a complete pass, rather than re-reading the same buffered frame. Use `-cpu=1` for comparable runs. CI checks `B/op` ceilings in [matrix.awk](matrix.awk) for 13 codec matrix inputs and six fragmented PCM startup paths. These are allocation budgets, not RSS or latency guarantees. `BenchmarkStreamStartup` measures `ProbeStream` through the first PCM frame, including prefix replay. `probe-B/op` and `first-B/op` count cumulative source bytes, not allocations. See [v2.2.0](../docs/release/v2.2.0.md).
+
+```sh
+FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -cpu=1 -bench '^Benchmark(CodecMatrix|StreamStartup)$' ./tests | tee matrix.txt
+awk -f benchmarks/matrix.awk matrix.txt
+```
+
+For local file throughput, run `VELORA_LIBRARY=/path/to/collection go test ./tests -run '^$' -bench '^BenchmarkLibraryDecode$' -cpu 1 -benchtime=5x -count=3`. This selects the first 16-bit FLAC, 24-bit FLAC and MP3 in walk order. It includes opening the decoder, reading from a seekable file and draining all PCM, not file discovery or FFmpeg. No input names are used in benchmark labels.
+
+Windows AMD64, i5-14600K, Go 1.27.0, three alternating rounds (median of five-iteration runs) on one local file per row. These are warm filesystem measurements, not a library average or a measure of arithmetic alone.
+
+| Input | Before | After | Source reads/op | Additional allocation/op |
+|---|---:|---:|---:|---:|
+| FLAC 16-bit | 105.23 ms | 85.96 ms | 7615 → 960 | 32864 B |
+| FLAC 24-bit | 85.10 ms | 67.12 ms | 7841 → 988 | 32864 B |
+| MP3 | 144.02 ms | 105.61 ms | 18349 → 1177 | 8288 B |
+
+To exclude filesystem I/O, replace `BenchmarkLibraryDecode` with `BenchmarkLibraryMemory`. It preloads one compressed input at a time (256 MiB maximum) outside the timer, then measures decoder setup and complete PCM output to `io.Discard`. The reader still supports seeking and buffering. Compare like-for-like runs of the same benchmark; do not subtract these timings from a different file benchmark run.
+
+The following in-memory comparison starts **after** the file buffering changes above. Same machine and inputs, five alternating runs per build, `-cpu 1 -benchtime=6x`, medians. Allocation counts were unchanged. The smaller 24-bit result has overlapping run ranges and should be treated as tentative.
+
+| Input | Before | After | Reduction | Allocs/op |
+|---|---:|---:|---:|---:|
+| FLAC 16-bit | 81.25 ms | 77.16 ms | 5.0% | 19 |
+| FLAC 24-bit | 61.87 ms | 61.15 ms | 1.2% | 18 |
+| MP3 | 100.00 ms | 97.00 ms | 3.0% | 25 |
+
+FLAC now integrates fixed differences, sums older low-order LPC taps first and resumes grouped AMD64 Rice decoding after an unusually long quotient. MP3 extracts direct Huffman plan fields independently on AMD64. Increasing the prefix width from 11 to 12 bits was discarded: it doubled the primary table footprint without a consistent gain.
+
+`go test ./internal/layer3 -run '^$' -bench '^BenchmarkLongHybrid$' -cpu 1 -benchmem` isolates the native MP3 long-block transform and overlap for 32 bands. It skips when there is no native kernel. On the same AMD64 machine, expanding the nine pairs of DCT rows without changing accumulation order took 359–362 ns instead of 392–394 ns (two interleaved runs per build, zero allocations). This does not measure full MP3 decoding.
+
+### High-depth FLAC, MP3 synthesis and index storage
+
+A separate before/after comparison starting from the preceding algorithm changes, same AMD64 machine. Medians of three interleaved runs per build, `-cpu 1`. Run `go test ./internal/flac ./internal/layer3 -run '^$' -bench 'LPC24|Rice24|Synthesis|MP3Setup' -benchtime=100ms -count=3`. LPC includes resetting 4096 input samples. Rice uses seeded bitstreams, not a claim about the distribution of parameters in 24-bit recordings.
+
+| Kernel | Before | After |
+|---|---:|---:|
+| LPC orders 9 / 13 / 17 | 16293 / 16357 / 16129 ns | 7552 / 7313 / 7739 ns |
+| LPC orders 16 / 24 / 32 | 8014 / 9327 / 10729 ns | 7579 / 7858 / 8582 ns |
+| Rice k=17 / 20 / 23 | 9186 / 9234 / 9305 ns | 7974 / 9223 / 9054 ns |
+| MP3 synthesis 12 / 24 / 32 active bands | 647 / 706 / 704 ns | 636 / 670 / 662 ns |
+
+`MP3Setup` opens a synthetic stereo frame and enables seeking. Integer and float open costs fell from 41648 and 49840 to 4240 B/op each, **before** synthesis. The index case includes 256 simulated checkpoint opportunities and read-ahead, without PCM synthesis: 677776 → 82384 B/op. These are cumulative allocations, not peak or retained memory. The first-frame matrix includes deferred allocations.
+
+`BenchmarkLibraryMemory` with `-benchtime=8x`: FLAC16 76.93 → 76.89 ms, FLAC24 61.33 → 60.35 ms, MP3 97.32 → 95.62 ms. MP3 allocations fell from 678910 to 115629 B/op (25 → 20 allocations). Small whole-track timing differences on one input per format should not be extrapolated to other collections.
+
+For seek I/O, run `FFMPEG=ffmpeg go test ./tests -run '^$' -bench '^BenchmarkColdScan$' -benchtime=3x -count=3`. Each iteration opens a 36-second file and seeks to second 35. `reads/op` counts logical source calls, not disk transactions. Encoding is outside the timer. For transform and conversion costs, run `go test ./internal/mdct ./internal/pcm -run '^$' -bench . -cpu 1 -benchmem` with and without `-tags purego`.
+
+Historical results: [v2.1.0 measurements](../docs/release/v2.1.0.md) include the test conditions and caveats.
 
 For focused comparisons see [audio](audio/README.md), [MP3](mp3/README.md) and [FLAC](flac/README.md). The [v2.0.0 report](../docs/release/v2.0.0.md#性能验证) compares AMD64 and ARM64 against v1.4.0.
 
