@@ -15,6 +15,7 @@ func basicLayout(ch int) ChannelLayout {
 	}
 	return 0
 }
+func Layout(c Codec, ch int) ChannelLayout { return layout(c, ch) }
 func layout(c Codec, ch int) ChannelLayout {
 	if ch <= 2 {
 		return basicLayout(ch)

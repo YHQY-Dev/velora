@@ -66,6 +66,15 @@ func OpenWebMOpusTrack(src io.ReaderAt, size int64, index int) (*Opus, error) {
 	}
 	return opusHeader(r, r.Private)
 }
+
+// OpusChannels validates an identification packet without reading tags or payloads.
+func OpusChannels(h []byte) (int, error) {
+	p, e := opusHeader(nil, h)
+	if e != nil {
+		return 0, e
+	}
+	return p.Channels, nil
+}
 func opusHeader(r ogg.Source, h []byte) (*Opus, error) {
 	if len(h) < 19 || string(h[:8]) != "OpusHead" || h[9] == 0 {
 		return nil, ErrInvalid

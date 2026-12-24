@@ -1,0 +1,73 @@
+package velora
+
+import (
+	"bytes"
+	"io"
+	"math"
+	"time"
+)
+
+func clockDuration(ticks, rate uint64) time.Duration {
+	if rate == 0 || rate > math.MaxUint32 || ticks/rate > math.MaxInt64/1_000_000_000 {
+		return 0
+	}
+	n := ticks/rate*uint64(time.Second) + ticks%rate*uint64(time.Second)/rate
+	if n > math.MaxInt64 {
+		return 0
+	}
+	return time.Duration(n)
+}
+
+// ProbeStream inspects a sequential source and returns a reader replaying the
+// prefix, including on failure. Continue reading from the returned reader, not
+// src. Containers requiring a file extent return ErrRandomAccess. The replay
+// reader does not add seek capability or take ownership of src.
+func ProbeStream(src io.Reader) (MediaInfo, io.Reader, error) {
+	if src == nil {
+		return MediaInfo{}, nil, ErrInvalidOption
+	}
+	p := prefixReader{src: src}
+	var h [8]byte
+	_, err := p.ReadAt(h[:], 0)
+	var m MediaInfo
+	if err == nil {
+		switch string(h[:4]) {
+		case "\x30\x26\xb2\x75", "DSD ", "FRM8", "\x1a\x45\xdf\xa3":
+			err = ErrRandomAccess
+		default:
+			if string(h[4:]) == "ftyp" {
+				err = ErrRandomAccess
+			} else {
+				m, err = Probe(&p, math.MaxInt64)
+			}
+		}
+	}
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	return m, io.MultiReader(bytes.NewReader(p.buf), src), err
+}
+
+type prefixReader struct {
+	src io.Reader
+	buf []byte
+}
+
+func (p *prefixReader) ReadAt(dst []byte, off int64) (int, error) {
+	if off < 0 || off > 8<<20-int64(len(dst)) {
+		return 0, ErrLimit
+	}
+	end := int(off) + len(dst)
+	var err error
+	if end > len(p.buf) {
+		start := len(p.buf)
+		p.buf = append(p.buf, make([]byte, end-start)...)
+		n, e := io.ReadFull(p.src, p.buf[start:])
+		p.buf = p.buf[:start+n]
+		err = e
+	}
+	if off > int64(len(p.buf)) {
+		return 0, err
+	}
+	return copy(dst, p.buf[off:]), err
+}

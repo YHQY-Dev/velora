@@ -4,6 +4,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"time"
+
+	"github.com/YHQY-Dev/velora/v2/internal/decode"
+	"github.com/YHQY-Dev/velora/v2/internal/layer3"
+	"github.com/YHQY-Dev/velora/v2/internal/wv"
 
 	"github.com/YHQY-Dev/velora/v2/internal/ogg"
 	"github.com/YHQY-Dev/velora/v2/internal/vorbis"
@@ -15,9 +20,17 @@ import (
 // counts audio tracks only. CodecID preserves unrecognized container identifiers.
 // Default is WebM FlagDefault; Enabled is the separate MP4 tkhd flag.
 type TrackInfo struct {
-	Index                       int
-	Codec                       Codec
-	CodecID, Language           string
+	Index                          int
+	Codec                          Codec
+	CodecID, Language, Name        string
+	BitsPerSample                  int
+	Layout                         ChannelLayout
+	NominalBitrate, AverageBitrate int64
+	// Duration uses the media clock, before container edit lists where applicable.
+	Duration time.Duration
+	// FramesKnown distinguishes an empty stream from an unknown duration.
+	FramesKnown                 bool
+	TotalFrames                 int64
 	Default, Enabled, Supported bool
 	SampleRate, Channels        int
 }
@@ -39,6 +52,17 @@ func Probe(src io.ReaderAt, size int64) (MediaInfo, error) {
 	}
 	if e != nil {
 		return MediaInfo{}, e
+	}
+	for i := range m.Tracks {
+		t := &m.Tracks[i]
+		if t.Layout == 0 && t.Supported {
+			t.Layout = decode.Layout(t.Codec, t.Channels)
+		}
+		if !t.FramesKnown {
+			t.TotalFrames = -1
+		} else if t.SampleRate > 0 {
+			t.Duration = clockDuration(uint64(t.TotalFrames), uint64(t.SampleRate))
+		}
 	}
 	return m, nil
 }
@@ -62,6 +86,39 @@ func probe(r io.ReaderAt, size int64) (MediaInfo, error) {
 		return m, e
 	}
 	switch {
+	case h[0] == 255 && h[1]&0xf6 == 0xf0:
+		// Inspect the first unit for an in-band program config without constructing
+		// the filterbank. Implicit extensions may change the output clock at Open.
+		a, e := packets.OpenADTS(io.NewSectionReader(r, 0, size))
+		if e != nil {
+			return m, e
+		}
+		m.Container = ContainerADTS
+		m.Tracks = []TrackInfo{{Codec: CodecAAC, SampleRate: a.SampleRate, Channels: a.Channels, Supported: true}}
+	case string(h[:4]) == "wvpk":
+		s, ok, e := wv.Inspect(io.NewSectionReader(r, 0, size))
+		if e != nil {
+			return m, e
+		}
+		if !ok {
+			return probeSingle(r, size)
+		}
+		m.Container = ContainerWavPack
+		m.Tracks = []TrackInfo{{Codec: CodecWavPack, SampleRate: s.Rate, Channels: s.Channels, BitsPerSample: s.Depth, Supported: true, TotalFrames: s.Frames, FramesKnown: s.Frames >= 0}}
+	case string(h[:4]) == "\x30\x26\xb2\x75" || string(h[:2]) == "\x0b\x77":
+		s, e := decode.InspectBroadcast(r, size, h[0] == 0x30)
+		if e != nil {
+			return m, e
+		}
+		m.Container = s.Container
+		m.Tracks = []TrackInfo{{Codec: s.Codec, SampleRate: s.SampleRate, Channels: s.Channels, Layout: s.Layout, NominalBitrate: s.NominalBitrate, Supported: true}}
+	case string(h[:3]) == "ID3" || h[0] == 255 && h[1]&0xe6 == 0xe2:
+		rate, ch, n, avg, e := layer3.Inspect(io.NewSectionReader(r, 0, size))
+		if e != nil {
+			return m, e
+		}
+		m.Container = ContainerMP3
+		m.Tracks = []TrackInfo{{Codec: CodecMP3, SampleRate: rate, Channels: ch, Supported: true, FramesKnown: n >= 0, TotalFrames: n, AverageBitrate: avg}}
 	case string(h[4:]) == "ftyp" && h[0] == 0 && h[1] == 0:
 		m.Container = ContainerM4A
 		tracks, e := packets.M4ATracks(r, size)
@@ -72,7 +129,7 @@ func probe(r io.ReaderAt, size int64) (MediaInfo, error) {
 			return m, ErrUnsupported
 		}
 		for i, t := range tracks {
-			v := TrackInfo{Index: i, CodecID: t.Entry, Language: t.Language, Enabled: t.Enabled, Supported: t.Supported, SampleRate: t.SampleRate, Channels: t.Channels}
+			v := TrackInfo{Index: i, CodecID: t.Entry, Language: t.Language, Name: t.Name, Duration: clockDuration(t.MediaDuration, t.TimeScale), BitsPerSample: t.BitsPerSample, Enabled: t.Enabled, Supported: t.Supported, SampleRate: t.SampleRate, Channels: t.Channels}
 			switch t.Entry {
 			case "alac":
 				v.Codec = CodecALAC
@@ -90,7 +147,10 @@ func probe(r io.ReaderAt, size int64) (MediaInfo, error) {
 			return m, e
 		}
 		for i, t := range tracks {
-			v := TrackInfo{Index: i, CodecID: t.Codec, Language: t.Language, Default: t.Default, Supported: t.Supported, SampleRate: t.SampleRate, Channels: t.Channels}
+			if t.Matroska {
+				m.Container = ContainerMatroska
+			}
+			v := TrackInfo{Index: i, CodecID: t.Codec, Name: t.Name, Language: t.Language, Default: t.Default, Supported: t.Supported, SampleRate: t.SampleRate, Channels: t.Channels}
 			switch t.Codec {
 			case "A_OPUS":
 				v.Codec = CodecOpus
@@ -106,6 +166,13 @@ func probe(r io.ReaderAt, size int64) (MediaInfo, error) {
 			return m, err
 		}
 		id := p.Data
+		if len(id) >= 8 && string(id[:8]) == "OpusHead" {
+			ch, e := packets.OpusChannels(id)
+			if e != nil {
+				return m, e
+			}
+			return MediaInfo{Container: ContainerOgg, Tracks: []TrackInfo{{Codec: CodecOpus, SampleRate: 48000, Channels: ch, Supported: true}}}, nil
+		}
 		if len(id) >= 7 && string(id[:7]) == "\x01vorbis" {
 			rate, ch, e := vorbis.Identify(id)
 			if e != nil {
@@ -132,7 +199,7 @@ func probe(r io.ReaderAt, size int64) (MediaInfo, error) {
 			return m, ErrUnsupportedFLAC
 		}
 		m.Container = ContainerFLAC
-		m.Tracks = []TrackInfo{{Codec: CodecFLAC, SampleRate: rate, Channels: int(v>>9&7) + 1, Supported: true}}
+		m.Tracks = []TrackInfo{{Codec: CodecFLAC, SampleRate: rate, Channels: int(v>>9&7) + 1, BitsPerSample: int(v>>4&31) + 1, TotalFrames: int64(binary.BigEndian.Uint64(p[10:]) & 0xfffffffff), FramesKnown: binary.BigEndian.Uint64(p[10:])&0xfffffffff != 0, Supported: true}}
 	default:
 		return probeSingle(r, size)
 	}
@@ -148,7 +215,7 @@ func probeSingle(r io.ReaderAt, size int64) (MediaInfo, error) {
 	}
 	s := d.Info()
 	m.Container = s.Container
-	m.Tracks = []TrackInfo{{Codec: s.Codec, SampleRate: s.SampleRate, Channels: s.Channels, Supported: true}}
+	m.Tracks = []TrackInfo{{Codec: s.Codec, SampleRate: s.SampleRate, Channels: s.Channels, BitsPerSample: s.BitsPerSample, Layout: s.Layout, NominalBitrate: s.NominalBitrate, AverageBitrate: s.AverageBitrate, TotalFrames: s.TotalFrames, FramesKnown: s.TotalFrames >= 0, Supported: true}}
 	return m, nil
 }
 

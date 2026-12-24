@@ -3,14 +3,17 @@ package packets
 import (
 	"errors"
 	"io"
+	"strings"
 )
 
 // M4ATrack describes one sound handler without building its sample table.
 // Enabled is tkhd's enabled flag, not a unique default-track designation.
 type M4ATrack struct {
-	Entry, Language      string
-	Enabled, Supported   bool
-	SampleRate, Channels int
+	Entry, Language, Name    string
+	BitsPerSample            int
+	MediaDuration, TimeScale uint64
+	Enabled, Supported       bool
+	SampleRate, Channels     int
 }
 
 // M4ATracks returns all audio entries in movie order, including unsupported ones.
@@ -46,25 +49,46 @@ func (t *M4ATrack) read(src io.ReaderAt, parent box) error {
 					return e
 				}
 				t.Enabled = data[3]&1 != 0
+			case "hdlr":
+				if name == "minf" && b.end-b.start > 24 && b.end-b.start <= 4120 {
+					v := make([]byte, b.end-b.start-24)
+					if _, e := src.ReadAt(v, b.start+24); e != nil {
+						return e
+					}
+					t.Name = strings.TrimRight(string(v), "\x00")
+				}
 			case "mdhd":
-				var data [2]byte
-				if b.end-b.start < 24 {
+				var data [36]byte
+				n := b.end - b.start
+				if n < 24 {
 					return ErrInvalid
 				}
-				if _, e := src.ReadAt(data[:1], b.start); e != nil {
+				if n > 36 {
+					n = 36
+				}
+				if _, e := src.ReadAt(data[:n], b.start); e != nil {
 					return e
 				}
-				off := int64(20)
-				if data[0] == 1 {
+				off := 20
+				switch data[0] {
+				case 0:
+					t.TimeScale = uint64(be.Uint32(data[12:]))
+					if ticks := be.Uint32(data[16:]); ticks != ^uint32(0) {
+						t.MediaDuration = uint64(ticks)
+					}
+				case 1:
+					if n < 36 {
+						return ErrInvalid
+					}
 					off = 32
+					t.TimeScale = uint64(be.Uint32(data[20:]))
+					if ticks := be.Uint64(data[24:]); ticks != ^uint64(0) {
+						t.MediaDuration = ticks
+					}
+				default:
+					return ErrUnsupported
 				}
-				if b.end-b.start < off+2 {
-					return ErrInvalid
-				}
-				if _, e := src.ReadAt(data[:], b.start+off); e != nil {
-					return e
-				}
-				v := be.Uint16(data[:])
+				v := be.Uint16(data[off:])
 				var lang [3]byte
 				for i := range lang {
 					c := byte(v >> (10 - 5*i) & 31)
@@ -106,6 +130,9 @@ func (t *M4ATrack) read(src io.ReaderAt, parent box) error {
 	}
 	t.Supported = a.SampleRate > 0 && (t.Entry != "alac" || a.ALAC != nil)
 	t.SampleRate, t.Channels = a.SampleRate, a.Channels
+	if a.ALAC != nil {
+		t.BitsPerSample = a.ALAC.Depth
+	}
 	if a.SBR() {
 		if !a.DownsampledSBR() {
 			t.SampleRate *= 2
