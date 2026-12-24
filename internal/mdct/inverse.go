@@ -125,8 +125,12 @@ func (p *Plan) Inverse(in, out []float64) {
 	w := p.work
 	m := len(w)
 	n := 2 * m
-	for i, j := range p.order {
-		w[j] = complex(in[2*i], -in[n-1-2*i]) * p.twist[i]
+	if vectorFinish && accelerated && m%2 == 0 && len(in) >= n {
+		rotate(&w[0], &p.twist[0], &in[0], &p.order[0], m)
+	} else {
+		for i, j := range p.order {
+			w[j] = complex(in[2*i], -in[n-1-2*i]) * p.twist[i]
+		}
 	}
 	span := m
 	if p.phase != nil {

@@ -21,7 +21,11 @@ func Stereo(dst []byte, left, right []float64, gain float64, even bool) {
 
 // FloatStereo stores normalized samples without clipping or integer rounding.
 func FloatStereo(dst []byte, left, right []float64, gain float64) {
-	for i, v := range left {
+	n := len(left)
+	right = right[:n]
+	dst = dst[:8*n]
+	for i := accelerateFloat(dst, left, right, gain); i < n; i++ {
+		v := left[i]
 		binary.LittleEndian.PutUint32(dst[8*i:], math.Float32bits(float32(v*gain)))
 		binary.LittleEndian.PutUint32(dst[8*i+4:], math.Float32bits(float32(right[i]*gain)))
 	}
