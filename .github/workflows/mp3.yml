@@ -9,7 +9,7 @@ on:
     inputs:
       baseline:
         description: Comparison commit or tag
-        default: v2.0.0
+        default: v2.1.0
         required: true
 permissions:
   contents: read
@@ -51,7 +51,8 @@ jobs:
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
           go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix|TestMatrixDamage|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 ./tests | tee ../results/matrix.txt
-          awk -f benchmarks/matrix.awk ../results/matrix.txt
+          go test -v -cpu=1 -run '^(TestFloatReferenceMatrix|TestSurroundReferenceSeek|TestWMAHistorySeek|TestLivePCM|TestOpusFirstPageSeek|TestTTAFrameReuse)$' -bench '^BenchmarkStreamStartup$' -benchtime=150ms -count=1 ./tests | tee ../results/stream-startup.txt
+          awk -f benchmarks/matrix.awk ../results/matrix.txt ../results/stream-startup.txt
           go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -count=1 ./tests
           go test -v -run '^TestRangeScrub$' -count=1 ./tests | tee ../results/ranges.txt
           go test -run '^$' -cpu=1 -bench '^BenchmarkCodecMatrix$/(ADTS|Vorbis|Opus|ALAC|WavPack|M4A)$/First$' -benchmem -benchtime=250ms -count=5 ./tests | tee ../results/startup.txt
