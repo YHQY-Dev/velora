@@ -113,7 +113,7 @@ func (d *oggStream) Read(p []byte) (int, error) {
 	for d.err == nil {
 		n, err := d.link.Read(p)
 		d.position += int64(n)
-		if err != io.EOF {
+		if err != io.EOF || d.src == nil {
 			d.err = err
 			return n, err
 		}
@@ -214,13 +214,22 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 		if _, e := d.s.Seek(d.origin, io.SeekStart); e != nil {
 			return e
 		}
-		link, e := readLink(d.s)
+		var link *oggLink
+		var e error
+		input := io.Reader(d.s)
+		if d.src == nil {
+			input = nil
+			section := d.s.(*io.SectionReader)
+			link, e = webmLink(section, section.Size())
+		} else {
+			link, e = readLink(d.s)
+		}
 		if e != nil {
 			d.err = e
 			return e
 		}
 		floating := d.floating
-		*d.oggStream = oggStream{src: d.s, link: link}
+		*d.oggStream = oggStream{src: input, link: link}
 		if floating {
 			d.enableFloat()
 		}

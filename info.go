@@ -32,6 +32,7 @@ const (
 	ContainerADTS Container = "adts"
 	ContainerM4A  Container = "m4a"
 	ContainerOgg  Container = "ogg"
+	ContainerWebM Container = "webm"
 )
 
 // StreamInfo describes the source, not the chosen output representation.
@@ -94,6 +95,9 @@ func (d *oggStream) Info() StreamInfo {
 	switch d.link.Reader.(type) {
 	case *opus.Decoder, *opus.Multi:
 		c = CodecOpus
+	}
+	if d.src == nil {
+		return info(c, ContainerWebM, d.Format(), -1)
 	}
 	return info(c, ContainerOgg, d.Format(), -1)
 }
