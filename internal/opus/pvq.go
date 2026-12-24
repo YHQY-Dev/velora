@@ -171,7 +171,7 @@ func spread(x []float64, blocks, k, mode int) {
 		rotate(z, 1, c, -s)
 	}
 }
-func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, low []float64) {
+func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, low []float64, fill int) int {
 	// Costs and their adjacent midpoints are both monotonic.
 	q, hi := 0, cache[0]+1
 	for q+1 < hi {
@@ -192,17 +192,20 @@ func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, 
 		cost = cache[q] + 1
 	}
 	l.remaining -= cost
+	mask := 0
 	if q == 0 {
-		// Side partitions have no folding or noise fill. Advancing the
-		// random generator here would also corrupt the following bands.
-		if gain == 0 || l.side {
-			return
+		mask = fill & ((1 << blocks) - 1)
+		if gain == 0 || mask == 0 {
+			return 0
+		}
+		if len(low) == 0 {
+			mask = (1 << blocks) - 1
 		}
 		for i := range x {
 			l.seed = 1664525*l.seed + 1013904223
 			x[i] = float64(int32(l.seed) >> 20)
 			if len(low) == len(x) {
-				x[i] = low[i] + float64(2*int(l.seed>>31)-1)/256
+				x[i] = low[i] + float64(2*int(l.seed>>15&1)-1)/256
 			}
 		}
 	} else {
@@ -213,9 +216,23 @@ func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, 
 		row := shells[len(x)]
 		idx := l.r.Uniform(row[k] + row[k+1])
 		unrank(x, k, idx)
+		if blocks == 1 {
+			mask = 1
+		} else {
+			width := len(x) / blocks
+			for j := 0; j < blocks; j++ {
+				for _, v := range x[j*width : (j+1)*width] {
+					if v != 0 {
+						mask |= 1 << j
+						break
+					}
+				}
+			}
+		}
 		spread(x, blocks, k, l.spread)
 	}
 	normalize(x, gain)
+	return mask
 }
 func haar(x []float64, stride int) {
 	if stride == 1 {

@@ -177,7 +177,7 @@ func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, d
 		if discard != nil {
 			continue
 		}
-		if coded == 2 && ch == 2 {
+		if ch == 2 {
 			if d.floating {
 				pcm.FloatStereo(dst[j*n*step:], out[0][:n], out[1][:n], d.gain/32768)
 			} else {
@@ -186,20 +186,14 @@ func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, d
 			continue
 		}
 		for i := 0; i < n; i++ {
-			for c := 0; c < ch; c++ {
-				v := out[0][i]
-				if coded == 2 {
-					if ch == 1 {
-						v = (v + out[1][i]) * .5
-					} else {
-						v = out[c][i]
-					}
-				}
-				if d.floating {
-					binary.LittleEndian.PutUint32(dst[(j*n+i)*step+4*c:], math.Float32bits(float32(v*d.gain/32768)))
-					continue
-				}
-				binary.LittleEndian.PutUint16(dst[(j*n+i)*step+2*c:], uint16(int16(math.Round(clip(v*d.gain)))))
+			v := out[0][i]
+			if coded == 2 {
+				v = (v + out[1][i]) * .5
+			}
+			if d.floating {
+				binary.LittleEndian.PutUint32(dst[(j*n+i)*step:], math.Float32bits(float32(v*d.gain/32768)))
+			} else {
+				binary.LittleEndian.PutUint16(dst[(j*n+i)*step:], uint16(int16(math.Round(clip(v*d.gain)))))
 			}
 		}
 	}
@@ -212,12 +206,21 @@ func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, d
 	return nil
 }
 
+// A mono coded frame may still have distinct stereo overlap histories.
+func (d *Decoder) renderChannels(coded int) int {
+	if d.src != nil && d.src.Channels == 2 {
+		return 2
+	}
+	return coded
+}
+
 // A redundant CELT frame bridges a mode switch (RFC 6716 §4.5.1.4).
 func (d *Decoder) transition(data []byte, cfg, ch, n int, leading bool, out *[2][2880]float64) {
 	var y [2][2880]float64
 	r := NewRange(data)
 	bw := [8]int{17, 17, 21, 21, 21, 21, 25, 29}[cfg/2]
-	d.transform.decode(&r, bw, ch, 240, &y)
+	d.transform.decode(&r, bw, ch, 240, d.renderChannels(ch), &y)
+	ch = d.renderChannels(ch)
 	d.finalRange ^= r.span
 	for c := 0; c < ch; c++ {
 		start := n - 120
@@ -240,6 +243,7 @@ func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) erro
 		return nil
 	}
 	r := NewRange(f)
+	render := d.renderChannels(ch)
 	mode := 1 + flag(config >= 12) + flag(config >= 16)
 	if mode != 3 && d.mode == 3 {
 		d.speech = speech{}
@@ -248,6 +252,9 @@ func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) erro
 	leading := false
 	if config < 16 {
 		d.speech.decode(&r, [4]int{8, 12, 16, 16}[config/4], ch, n, out)
+		if render > ch {
+			copy(out[1][:n], out[0][:n])
+		}
 		// Exclude redundant transition data from the shared CELT bit budget.
 		if mode == 1 && r.Tell()+17 <= len(f)*8 || mode == 2 && r.Tell()+37 <= len(f)*8 && r.Bit(12) {
 			leading = r.Bit(1)
@@ -265,7 +272,7 @@ func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) erro
 	var prefix [2][240]float64
 	if leading {
 		d.transition(extra, config, ch, n, true, out)
-		for c := 0; c < ch; c++ {
+		for c := 0; c < render; c++ {
 			copy(prefix[c][:], out[c][:240])
 		}
 	}
@@ -273,10 +280,10 @@ func (d *Decoder) frame(f []byte, config, ch, n int, out *[2][2880]float64) erro
 		if d.mode != mode {
 			d.transform = transform{plans: d.transform.plans}
 		}
-		d.transform.decode(&r, config, ch, n, out)
+		d.transform.decode(&r, config, ch, n, render, out)
 	}
 	if leading && mode == 2 {
-		for c := 0; c < ch; c++ {
+		for c := 0; c < render; c++ {
 			copy(out[c][:120], prefix[c][:120])
 			for j, w := range window {
 				out[c][120+j] = prefix[c][120+j] + w*w*(out[c][120+j]-prefix[c][120+j])

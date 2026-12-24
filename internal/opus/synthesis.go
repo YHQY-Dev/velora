@@ -118,25 +118,26 @@ func (s *transform) repair(l *layout, x *[2][960]float64) {
 	blocks := 1 << l.lm
 	for i := l.start; i < l.end; i++ {
 		b := l.bands[i]
-		depth := float64(b.bits) / float64(8*b.width)
+		depth := float64((1+b.bits)/b.width) / 8
 		for c := 0; c < l.ch; c++ {
 			z := x[c][eband5ms[i]*blocks : eband5ms[i+1]*blocks]
-			prev := math.Min(s.history[0][c][i], s.history[1][c][i])
-			g := math.Min(.5*math.Exp2(-depth), 2*math.Exp2(prev-s.energy[c][i])) / math.Sqrt(float64(len(z)))
+			p, q := s.history[0][c][i], s.history[1][c][i]
+			if l.ch == 1 {
+				p = math.Max(p, s.history[0][1][i])
+				q = math.Max(q, s.history[1][1][i])
+			}
+			level := 2 * math.Exp2(math.Min(p, q)-s.energy[c][i])
+			if l.lm == 3 {
+				level *= math.Sqrt2
+			}
+			g := math.Min(.5*math.Exp2(-depth), level) / math.Sqrt(float64(len(z)))
 			changed := false
 			for j := 0; j < blocks; j++ {
-				empty := true
-				for k := j; k < len(z); k += blocks {
-					if z[k] != 0 {
-						empty = false
-						break
-					}
-				}
-				if empty {
+				if l.active[c][i]&(1<<j) == 0 {
 					changed = true
 					for k := j; k < len(z); k += blocks {
 						l.seed = 1664525*l.seed + 1013904223
-						z[k] = g * float64(2*int(l.seed>>31)-1)
+						z[k] = g * float64(2*int(l.seed>>15&1)-1)
 					}
 				}
 			}
@@ -146,7 +147,7 @@ func (s *transform) repair(l *layout, x *[2][960]float64) {
 		}
 	}
 }
-func (s *transform) decode(r *Range, config, ch, n int, out *[2][2880]float64) {
+func (s *transform) decode(r *Range, config, ch, n, render int, out *[2][2880]float64) {
 	l := layout{ch: ch, r: r, seed: s.seed}
 	if config >= 16 {
 		l.lm = config & 3
@@ -192,6 +193,15 @@ func (s *transform) decode(r *Range, config, ch, n int, out *[2][2880]float64) {
 		s.synthesize(&l, c, x[c][:n], dst)
 	}
 	if ch == 1 {
+		// A mono spectrum can follow a stereo packet. Synthesize it with
+		// each output's own overlap, pitch and de-emphasis histories.
+		if render == 2 {
+			var dst []float64
+			if out != nil {
+				dst = out[1][:n]
+			}
+			s.synthesize(&l, 1, x[0][:n], dst)
+		}
 		s.energy[1] = s.energy[0]
 	}
 	if !l.short {
@@ -200,6 +210,16 @@ func (s *transform) decode(r *Range, config, ch, n int, out *[2][2880]float64) {
 		for c := range s.energy {
 			for i, e := range s.energy[c] {
 				s.history[0][c][i] = math.Min(e, s.history[0][c][i])
+			}
+		}
+	}
+	// Uncoded bands reset the coarse predictor to zero. The two log
+	// histories used for anti-collapse instead start at the noise floor.
+	for c := range s.energy {
+		for i := range s.energy[c] {
+			if i < l.start || i >= l.end {
+				s.energy[c][i] = 0
+				s.history[0][c][i], s.history[1][c][i] = -28, -28
 			}
 		}
 	}

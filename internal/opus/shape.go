@@ -108,12 +108,14 @@ func (l *layout) single(x []float64) {
 		}
 	}
 }
-func (l *layout) partition(i, lm, budget, blocks int, x, low []float64, gain float64) {
+
+// Each bit in fill permits folding into one time block. Return the blocks
+// actually populated, before rotations and channel mixing can obscure them.
+func (l *layout) partition(i, lm, budget, blocks int, x, low []float64, gain float64, fill int) int {
 	n := len(x)
 	cache := cacheBits50[cacheIndex50[(lm+1)*21+i]:]
 	if n <= 2 || lm < 0 || budget <= cache[cache[0]]+12 {
-		l.leaf(x, budget, blocks, cache, gain, low)
-		return
+		return l.leaf(x, budget, blocks, cache, gain, low, fill)
 	}
 	n /= 2
 	angle, delta, cost, _ := l.split(i, n, lm-1, budget, blocks, false)
@@ -134,6 +136,8 @@ func (l *layout) partition(i, lm, budget, blocks int, x, low []float64, gain flo
 	if len(low) >= 2*n {
 		lo, hi = low[:n], low[n:]
 	}
+	leftShift, rightShift := 0, blocks/2
+	leftMask, rightMask := fill, fill>>rightShift
 	blocks = (blocks + 1) / 2
 	u, v := gain*float64(cosine(angle))/32768, gain*float64(cosine(16384-angle))/32768
 	if b > a {
@@ -141,17 +145,19 @@ func (l *layout) partition(i, lm, budget, blocks int, x, low []float64, gain flo
 		left, right = right, left
 		lo, hi = hi, lo
 		u, v = v, u
+		leftMask, rightMask = rightMask, leftMask
+		leftShift, rightShift = rightShift, leftShift
 	}
-	l.partition(i, lm-1, a, blocks, left, lo, u)
+	cm := l.partition(i, lm-1, a, blocks, left, lo, u, leftMask) << leftShift
 	if v != 0 {
 		b += max(0, a-(before-l.remaining)-24)
 	}
-	l.partition(i, lm-1, b, blocks, right, hi, v)
+	return cm | l.partition(i, lm-1, b, blocks, right, hi, v, rightMask)<<rightShift
 }
-func (l *layout) mono(i, budget int, x, low []float64) {
+func (l *layout) mono(i, budget int, x, low []float64, fill int) int {
 	if len(x) == 1 {
 		l.single(x)
-		return
+		return 1
 	}
 	blocks := 1
 	if l.short {
@@ -159,9 +165,19 @@ func (l *layout) mono(i, budget int, x, low []float64) {
 	}
 	tf := l.bands[i].tf
 	merge := max(0, tf)
-	blocks >>= merge
+	for j := 0; j < merge; j++ {
+		mask := 0
+		for k := 0; k < blocks/2; k++ {
+			if fill&(3<<(2*k)) != 0 {
+				mask |= 1 << k
+			}
+		}
+		fill = mask
+		blocks >>= 1
+	}
 	extra := 0
 	for tf < 0 && len(x)/blocks%2 == 0 {
+		fill |= fill << blocks
 		blocks *= 2
 		extra++
 		tf++
@@ -180,32 +196,38 @@ func (l *layout) mono(i, budget int, x, low []float64) {
 			permute(low, blocks<<merge, !l.short, true)
 		}
 	}
-	l.partition(i, l.lm, budget, blocks, x, low, 1)
+	cm := l.partition(i, l.lm, budget, blocks, x, low, 1, fill)
 	// Fully recombined transients have a single frequency-ordered block.
 	if blocks > 1 {
 		permute(x, blocks<<merge, !l.short, false)
 	}
 	for ; extra > 0; extra-- {
 		blocks /= 2
+		cm = (cm | cm>>blocks) & ((1 << blocks) - 1)
 		haar(x, blocks)
 	}
-	for j := merge - 1; j >= 0; j-- {
+	for j := 0; j < merge; j++ {
+		mask := 0
+		for k := 0; k < blocks; k++ {
+			if cm&(1<<k) != 0 {
+				mask |= 3 << (2 * k)
+			}
+		}
+		cm = mask
+		blocks *= 2
 		haar(x, 1<<j)
 	}
-}
-func (l *layout) sideBand(i, budget int, y []float64) {
-	l.side = true
-	l.mono(i, budget, y, nil)
-	l.side = false
+	return cm
 }
 
-func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
+func (l *layout) stereo(i, budget int, x, y, low, folded []float64, fill int) int {
+	cm := 0
 	n := len(x)
 	if n == 1 {
 		l.single(x)
 		l.single(y)
 		folded[0] = x[0]
-		return
+		return 1
 	}
 	blocks := 1
 	if l.short {
@@ -227,35 +249,43 @@ func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
 				s = -1
 			}
 		}
-		l.mono(i, budget, mid, low)
+		cm = l.mono(i, budget, mid, low, fill)
+		for k, v := range mid {
+			folded[k] = v * math.Sqrt2
+		}
 		side[0], side[1] = -s*mid[1], s*mid[0]
 	} else {
+		if angle == 16384 {
+			fill = 0
+		}
 		a := clamp((budget-delta)/2, 0, budget)
 		b := budget - a
 		before := l.remaining
 		if a >= b {
-			l.mono(i, a, x, low)
+			cm = l.mono(i, a, x, low, fill)
 			if angle > 0 {
 				b += max(0, a-before+l.remaining-24)
 			}
 			// A zero-width side has no folding source and must not
 			// advance the noise generator for subsequent bands.
 			if angle != 0 {
-				l.sideBand(i, b, y)
+				cm |= l.mono(i, b, y, nil, 0)
 			}
 		} else {
-			l.sideBand(i, b, y)
+			cm = l.mono(i, b, y, nil, 0)
 			if angle < 16384 {
 				a += max(0, b-before+l.remaining-24)
 			}
-			l.mono(i, a, x, low)
+			cm |= l.mono(i, a, x, low, fill)
 		}
 	}
 	// Fold the mid vector before stereo mixing and channel normalization.
 	scale := math.Sqrt(float64(n))
 	le, re := 1e-30, 1e-30
 	for k := range x {
-		folded[k] = x[k] * scale
+		if n != 2 {
+			folded[k] = x[k] * scale
+		}
 		m, s := x[k]*u, y[k]*v
 		a, b := m-s, m+s
 		x[k], y[k] = a, b
@@ -267,6 +297,7 @@ func (l *layout) stereo(i, budget int, x, y, low, folded []float64) {
 		x[k] *= left
 		y[k] *= right
 	}
+	return cm
 }
 func (l *layout) shapes(x *[2][960]float64) {
 	r := l.r
@@ -288,6 +319,11 @@ func (l *layout) shapes(x *[2][960]float64) {
 		n := b.width
 		left, right := x[0][off:off+n], x[1][off:off+n]
 		var low [2][]float64
+		all := 1
+		if l.short {
+			all = (1 << (1 << l.lm)) - 1
+		}
+		fill := [2]int{all, all}
 		// RFC 8251 §9: the second hybrid band is wider than the first.
 		// Extend the folding source with the tail of the first band.
 		second := i == l.start+1
@@ -303,6 +339,12 @@ func (l *layout) shapes(x *[2][960]float64) {
 			a := max(start, anchor-n)
 			for c := 0; c < l.ch; c++ {
 				low[c] = folded[c][a : a+n]
+				fill[c] = 0
+				for j := i - 1; j >= l.start && eband5ms[j+1]<<l.lm > a; j-- {
+					if eband5ms[j]<<l.lm < a+n {
+						fill[c] |= l.active[c][j]
+					}
+				}
 			}
 		}
 		update = budget > n*8
@@ -313,12 +355,13 @@ func (l *layout) shapes(x *[2][960]float64) {
 			l.dual = false
 		}
 		if l.ch == 1 {
-			l.mono(i, budget, left, low[0])
+			l.active[0][i] = l.mono(i, budget, left, low[0], fill[0])
 		} else if l.dual {
-			l.mono(i, budget/2, left, low[0])
-			l.mono(i, budget/2, right, low[1])
+			l.active[0][i] = l.mono(i, budget/2, left, low[0], fill[0])
+			l.active[1][i] = l.mono(i, budget/2, right, low[1], fill[1])
 		} else {
-			l.stereo(i, budget, left, right, low[0], folded[0][off:off+n])
+			cm := l.stereo(i, budget, left, right, low[0], folded[0][off:off+n], fill[0]|fill[1])
+			l.active[0][i], l.active[1][i] = cm, cm
 		}
 		if l.ch == 1 || l.dual {
 			scale := math.Sqrt(float64(n))

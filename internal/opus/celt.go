@@ -23,7 +23,8 @@ type band struct{ width, tf, cap, boost, trim, threshold, bits, fine, priority i
 type layout struct {
 	r                                            *Range
 	ch, lm, start, end, coded, intensity, spread int
-	short, anti, dual, side                      bool
+	short, anti, dual                            bool
+	active                                       [2][21]int
 	balance                                      int
 	bands                                        [21]band
 	filter                                       comb
