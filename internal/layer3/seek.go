@@ -94,6 +94,23 @@ func (r *Reader) SeekFrame(frame int64) error {
 	r.ready = nil
 	r.pending = nil
 	r.err = nil
+	// Main data history is just the last 511 bytes, independent of the
+	// Huffman and synthesis stages. Keep two granules of real preroll.
+	span := int64(576 * r.granules)
+	for target-r.position >= 1152+span {
+		if err := r.load(false); err != nil {
+			r.err = err
+			if err == io.EOF {
+				return ErrRange
+			}
+			return err
+		}
+		r.record()
+		n := r.saved + copy(r.storage[r.saved:], r.packet[r.side:r.size-4])
+		r.saveReservoir(n)
+		r.position += span
+		r.size = 0
+	}
 	for r.position < target {
 		if err := r.next(); err != nil {
 			r.err = err

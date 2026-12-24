@@ -2,6 +2,7 @@ package vorbis
 
 import (
 	"encoding/binary"
+	"io"
 	"math"
 
 	"github.com/YHQY-Dev/velora/internal/mdct"
@@ -156,6 +157,51 @@ func (d *Decoder) Checkpoint() func() {
 	}
 }
 
+// Skip advances over complete packets using their mode bits. Leave one
+// full long window for the caller to rebuild the exact right overlap.
+func (d *Decoder) Skip(frames int64) (int64, error) {
+	if len(d.ready) > 0 {
+		return 0, nil
+	}
+	start := d.samples
+	for frames-(d.samples-start) >= int64(2*d.half[1]) {
+		p, e := d.src.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return d.samples - start, e
+		}
+		b := cursor{data: p.Data}
+		if b.flag() {
+			return d.samples - start, ErrInvalid
+		}
+		idx := b.read(ilog(len(d.modes) - 1))
+		if idx >= len(d.modes) || len(p.Data) == 0 {
+			return d.samples - start, ErrInvalid
+		}
+		n := d.half[0]
+		if d.modes[idx].large {
+			n = d.half[1]
+		}
+		count := int64(0)
+		if d.prev != 0 {
+			count = int64((n + d.prev) / 2)
+		}
+		if p.EOS && p.Granule >= 0 {
+			if p.Granule < d.samples {
+				return d.samples - start, ErrInvalid
+			}
+			if count > p.Granule-d.samples {
+				count = p.Granule - d.samples
+			}
+		}
+		d.samples += count
+		d.prev = n
+		d.last = nil
+	}
+	return d.samples - start, nil
+}
 func (d *Decoder) decode(p ogg.Packet) error {
 	b := &cursor{data: p.Data}
 	if b.flag() {

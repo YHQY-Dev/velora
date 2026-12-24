@@ -307,10 +307,13 @@ func (r *Reader) frame() error {
 			pack(&x, r.Channels, r.pcm[2*off:])
 		}
 	}
+	r.saveReservoir(n)
+	return nil
+}
+func (r *Reader) saveReservoir(n int) {
 	r.saved = n
 	if n > 511 {
 		r.saved = 511
 		copy(r.storage[:511], r.storage[n-511:n])
 	}
-	return nil
 }
