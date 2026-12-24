@@ -8,7 +8,11 @@ Inputs include WAV, FLAC, MP3, AAC, ALAC, Vorbis, Opus and WavPack. See [formats
 
 ## Quick start
 
-The v2 development branch uses `github.com/YHQY-Dev/velora/v2`.
+```sh
+go get github.com/YHQY-Dev/velora/v2@v2.0.0
+```
+
+Import `io` and `github.com/YHQY-Dev/velora/v2`:
 
 ```go
 func decode(src io.Reader, dst io.Writer) error {

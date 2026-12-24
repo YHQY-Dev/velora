@@ -8,7 +8,11 @@ Velora 是纯 Go 音频解码库，将文件或流解码为交错整数或 float
 
 ## 快速使用
 
-当前主线为 v2 开发版，导入路径为 `github.com/YHQY-Dev/velora/v2`。
+```sh
+go get github.com/YHQY-Dev/velora/v2@v2.0.0
+```
+
+导入 `io` 和 `github.com/YHQY-Dev/velora/v2`：
 
 ```go
 func decode(src io.Reader, dst io.Writer) error {
