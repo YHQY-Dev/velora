@@ -53,18 +53,28 @@ func validComments(p []byte) bool {
 	return len(p) > 0 && p[0]&1 != 0
 }
 
-func Open(src ogg.Source, id []byte) (*Decoder, error) {
+// Identify validates the identification packet without reading comments or codebooks.
+func Identify(id []byte) (rate, channels int, err error) {
 	if len(id) != 30 || string(id[:7]) != "\x01vorbis" || binary.LittleEndian.Uint32(id[7:]) != 0 || id[29]&1 == 0 {
-		return nil, ErrInvalid
+		return 0, 0, ErrInvalid
 	}
-	d := &Decoder{src: src, Channels: int(id[11]), Rate: int(binary.LittleEndian.Uint32(id[12:]))}
+	rate, channels = int(binary.LittleEndian.Uint32(id[12:])), int(id[11])
 	small, big := id[28]&15, id[28]>>4
-	if small < 6 || big > 13 || small > big || d.Channels == 0 || d.Rate <= 0 {
-		return nil, ErrInvalid
+	if small < 6 || big > 13 || small > big || channels == 0 || rate <= 0 {
+		return 0, 0, ErrInvalid
 	}
-	if d.Channels > 8 {
-		return nil, ErrUnsupported
+	if channels > 8 {
+		return 0, 0, ErrUnsupported
 	}
+	return rate, channels, nil
+}
+func Open(src ogg.Source, id []byte) (*Decoder, error) {
+	rate, channels, e := Identify(id)
+	if e != nil {
+		return nil, e
+	}
+	d := &Decoder{src: src, Channels: channels, Rate: rate}
+	small, big := id[28]&15, id[28]>>4
 	for _, kind := range []byte{3, 5} {
 		p, err := src.Next()
 		if err != nil {
