@@ -54,17 +54,10 @@ func (d *Decoder) makeShape(index int) blockShape {
 	size := 1 << (d.frameBits - index)
 	shape := blockShape{
 		size: size, window: make([]float32, size),
-		rotation: make([]complex128, size), phase: make([]complex128, 2*size),
 	}
 	step := math.Pi / float64(2*size)
 	for i := range shape.window {
 		shape.window[i] = float32(math.Sin(step * (float64(i) + 0.5)))
-		sine, cosine := math.Sincos(-step * float64(i))
-		shape.rotation[i] = complex(cosine, sine)
-	}
-	for i := range shape.phase {
-		sine, cosine := math.Sincos(-step * (float64(i+size/2) + 0.5))
-		shape.phase[i] = complex(cosine, sine)
 	}
 	rate := d.format.RateHz
 	row := d.frameBits - index - 7

@@ -9,8 +9,8 @@ import (
 	"math/bits"
 
 	"github.com/YHQY-Dev/velora/v2/internal/broadcast"
-
 	"github.com/YHQY-Dev/velora/v2/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/internal/mdct"
 )
 
 const (
@@ -25,12 +25,11 @@ type band struct {
 }
 
 type blockShape struct {
-	size     int
-	bands    []band
-	high     []band
-	window   []float32
-	rotation []complex128
-	phase    []complex128
+	size   int
+	bands  []band
+	high   []band
+	window []float32
+	plan   *mdct.Plan
 }
 
 type channelState struct {
@@ -64,7 +63,7 @@ type Decoder struct {
 	resetWindow               bool
 	channels                  []channelState
 	pcm                       [][]float32
-	phase                     []complex128
+	wave                      []float64
 	priming                   int
 	flushed                   bool
 }
@@ -165,13 +164,14 @@ func parse(config []byte, decode bool) (*Decoder, error) {
 		noiseGain: 0.04,
 		shapes:    make([]blockShape, shapeCount), selector: bits.Len(uint(shapeCount - 1)),
 		resetWindow: true, channels: make([]channelState, channels),
-		pcm: make([][]float32, channels), phase: make([]complex128, 2*n),
+		pcm: make([][]float32, channels), wave: make([]float64, 2*n),
 	}
 	if flags&usesVLC != 0 {
 		d.noiseGain = 0.02
 	}
 	for i := range d.shapes {
 		d.shapes[i] = d.makeShape(i)
+		d.shapes[i].plan = mdct.New(d.shapes[i].size)
 	}
 	for i := range d.channels {
 		d.channels[i] = channelState{
@@ -185,6 +185,23 @@ func parse(config []byte, decode bool) (*Decoder, error) {
 
 // PCMFormat describes the native decoded stream.
 func (d *Decoder) PCMFormat() audio.Format { return d.format }
+
+// Fixed frames refresh their exponents and need only one frame of overlap.
+// Reservoir and variable-window streams require more history; replay those.
+func (d *Decoder) NoiseState() (uint64, bool) {
+	return uint64(d.noiseAt), d.flags&usesReservoir == 0 && d.selector == 0
+}
+func (d *Decoder) ResetFixed(noise uint64, preroll bool) {
+	d.noiseAt = int(noise)
+	d.flushed = false
+	d.priming = 0
+	if preroll {
+		d.priming = 1
+	}
+	for _, ch := range d.channels {
+		clear(ch.overlap)
+	}
+}
 
 // Decode decodes one ASF media object and emits every complete PCM frame.
 // The planes are borrowed for the duration of the callback.
@@ -362,7 +379,7 @@ func (d *Decoder) synthesize(shape blockShape, pos int) {
 	previous, next := d.shapes[d.prior], d.shapes[d.following]
 	n := shape.size
 	at := (1<<d.frameBits-n)/2 + pos
-	input := d.phase[:2*n]
+	wave := d.wave[:2*n]
 	left, right := min(n, previous.size), min(n, next.size)
 	leftEdge, rightEdge := (n-left)/2, (n-right)/2
 	leftWindow, rightWindow := shape.window, shape.window
@@ -373,31 +390,24 @@ func (d *Decoder) synthesize(shape blockShape, pos int) {
 		rightWindow = next.window
 	}
 	for _, channel := range d.channels {
-		clear(input[n:])
-		for k, value := range channel.spectrum[:n] {
-			input[k] = complex(value, 0) * shape.rotation[k]
-		}
-		transformed := fft(input)
+		shape.plan.Inverse(channel.spectrum[:n], wave)
 		for i := leftEdge; i < leftEdge+left; i++ {
-			sample := timeSample(transformed, shape.phase, i)
+			sample := timeSample(wave[i])
 			channel.overlap[at+i] += sample * leftWindow[i-leftEdge]
 		}
 		for i := leftEdge + left; i < n; i++ {
-			channel.overlap[at+i] = timeSample(transformed, shape.phase, i)
+			channel.overlap[at+i] = timeSample(wave[i])
 		}
 		for i := 0; i < int(rightEdge); i++ {
-			channel.overlap[at+n+i] = timeSample(transformed, shape.phase, n+i)
+			channel.overlap[at+n+i] = timeSample(wave[n+i])
 		}
 		for i := rightEdge; i < rightEdge+right; i++ {
-			sample := timeSample(transformed, shape.phase, n+i)
+			sample := timeSample(wave[n+i])
 			channel.overlap[at+n+i] = sample * rightWindow[right-1-i+rightEdge]
 		}
 		clear(channel.overlap[at+n+rightEdge+right : at+2*n])
 	}
 }
 
-// Evaluate the centered inverse MDCT cosine sum from the forward DFT.
-func timeSample(transformed, phase []complex128, i int) float32 {
-	index := i + len(transformed)/4
-	return float32(real(transformed[index%len(transformed)]*phase[i]) * (-1.0 / 32768))
-}
+// WMA spectra use inverted polarity and signed 16-bit units.
+func timeSample(x float64) float32 { return float32(x * (-1.0 / 32768)) }
