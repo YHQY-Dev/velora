@@ -41,6 +41,9 @@ func TestVoiceReference(t *testing.T) {
 						t.Fatal(frames)
 					}
 					want = want[:frames*2*d.Format().Channels]
+					if tc.codec == v.CodecIMA {
+						want = imaReference(t, raw, want, d.Format().Channels)
+					}
 				}
 				got, e := io.ReadAll(d)
 				if e != nil || !bytes.Equal(got, want) {
