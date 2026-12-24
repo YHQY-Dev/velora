@@ -23,7 +23,14 @@ WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float
 
 `Probe(src, size)` uses `io.ReaderAt` from byte zero without changing the cursor. It limits header reads to 8 MiB. M4A and WebM enumeration skips sample tables and media payloads. Some single-track formats reuse decoder initialization. `Supported` describes header-level support, not payload integrity. A missing numeric field is zero. For implicit HE-AAC the output clock may only be known after `Open`.
 
-Use `WithTrack(track.Index)` with `Open` or `OpenFloat32`. Audio indices are zero-based in container order, including unsupported entries. M4A opens the first audio track by default; WebM opens the first supported one. WebM `Default` and M4A `Enabled` are different flags. See [navigation](reference/navigation.md).
+Use `WithTrack(track.Index)` with `Open` or `OpenFloat32`. Audio indices are zero-based in container order, including unsupported entries. M4A opens the first audio track by default; WebM opens the first supported one. WebM `Default` and M4A `Enabled` are different flags. `M4ATrackCount` counts audio tracks only; `OpenM4ATrack` opens one by index.
+
+## Compressed packets
+
+Use `github.com/YHQY-Dev/velora/v2/packets` to read access units instead of PCM. The caller owns the input. Copy packet bytes before the next call if retaining them.
+
+- `OpenOpus` reads Ogg Opus. `Next` reports duration at 48 kHz and the page granule when known. Use `OpusPacket.Frames` for family 0 or `Mapping` and `StreamFrames` for family 1. Apply pre-skip, gain and end trimming after decoding.
+- `OpenADTS` reads one raw block per frame and skips CRC words without verifying them. `OpenM4A` and `OpenM4ATrack` expose `Priming` and `Frames` without applying edits. A non-nil `Audio.ALAC` identifies Apple Lossless.
 
 ## Positioning
 
@@ -48,10 +55,16 @@ Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported`
 
 `metadata.Read(io.ReadSeeker)` reads from byte zero and attempts to restore the cursor even after failure. Call it separately, not concurrently with decoding. A supported but untagged file returns empty tags. The parser handles common ID3v1/v2.2–2.4 frames, FLAC pictures and comments, the first Ogg link's Vorbis/Opus/FLAC comments, trailing APEv2 text and front/back covers, RIFF/RF64 INFO, AIFF text and embedded ID3, and iTunes-style MP4 `ilst` fields. It does not decrypt or decompress ID3 frames or fetch external artwork. The first nonempty field wins; front artwork takes priority. Cover bytes are encoded data and untrusted. ReplayGain fields are strings, not an instruction to change playback volume. Parsing uses a 32 MiB input budget plus structural limits, not a decoded-image memory guarantee.
 
+## CUE, lyrics and chapters
+
+`cue.Parse` reads text AUDIO sheets. Resolve untrusted `Track.File` paths within the permitted library. `track.Frames(rate, total)` gives a half-open range `[start,end)` in that file. INDEX 00 stays with the preceding track; no silence is inserted.
+
+`metadata.Read` returns raw lyrics, the first supported ID3 SYLT stream (millisecond timestamps) and ID3 CHAP timing with optional embedded TIT2. Use `metadata.ParseLRC(tags.Lyrics)` for timestamped text. Untimed lyrics remain in `tags.Lyrics`.
+
 ## Verification and release scope
 
 `FFMPEG=ffmpeg go test -count=1 ./...` generates files for integer/float agreement, exact float seeks and tag interoperability. `go test -tags purego ./...` exercises scalar paths. [AIFF specification references](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/AIFF/AIFF.html) describe the COMM and SSND conventions. The streaming reader requires COMM before SSND and accepts integer rates only. Floating-point input is distinct from floating-point output.
 
 TAK retains up to 128 frame offsets by default (estimated 24 bytes per point). It indexes validated frames, not untrusted sync patterns. Musepack SV8 replays entropy state but skips obsolete synthesis. M4A may read contiguous units together (up to 4 KiB per batch; larger packets read individually). For remote files wrap an immutable `io.ReaderAt` with `io.NewSectionReader`; HTTP validation, retries and caching remain caller responsibilities.
 
-ALAC uses the required M4A sample table; APE and TTA use the file's frame table. These do not count toward the optional checkpoint budget. WavPack stores up to 128 block offsets by default (16 bytes each, subject to the index budget and seek policy). It scans headers from the preceding offset, not the audio payloads. Skipped blocks are not CRC-verified; read sequentially for full validation. Paired WavPack keeps an additional 8-byte offset per checkpoint. See [supported profiles](reference/formats.md). Do not infer support for a codec from a container or from successful tag parsing.
+ALAC uses the required M4A sample table; APE and TTA use the file's frame table. These do not count toward the optional checkpoint budget. WavPack stores up to 128 block offsets by default (16 bytes each, subject to the index budget and seek policy). It scans headers from the preceding offset, not the audio payloads. Skipped blocks are not CRC-verified; read sequentially for full validation. Paired WavPack keeps an additional 8-byte offset per checkpoint. See [supported profiles](formats.md). Do not infer support for a codec from a container or from successful tag parsing.

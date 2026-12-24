@@ -1,0 +1,28 @@
+# Formats and limits
+
+Support depends on the encoded profile, not the file extension. See [track selection](api.md#probe-and-select) and [Layer III implementation](../internal/layer3/README.md).
+
+| Input | Decoding scope |
+|---|---|
+| RIFF/RF64 WAVE | Integer and IEEE float. `Open` saturates float input to S32; `OpenFloat32` preserves overshoots. |
+| AIFF/AIFC | Integer PCM with a supported byte order and an integral rate. |
+| AU, CAF, Wave64 | Fixed-length integer PCM. CAF requires packed interleaved LPCM. |
+| FLAC | Native and Ogg. `VerifyFLAC` checks the native STREAMINFO digest separately. |
+| MP3 | MPEG Layer III, including usable Xing/Info gapless tags. |
+| M4A | Nonfragmented, unencrypted AAC or ALAC; one normal-speed edit. |
+| ADTS | AAC-LC or HE-AAC. LC: 1–6 or 8 channels; HE: mono/stereo core. |
+| Ogg | Vorbis, Opus or FLAC. Chained links require compatible PCM formats. |
+| WebM | Opus or Vorbis, tracks before clusters. No encrypted content or timestamp reconstruction. |
+| WavPack | Lossless, hybrid base and paired correction streams. Use `OpenWavPackCorrected` for a sidecar. |
+| APE, TTA | Supported Monkey's Audio profiles and unencrypted integer TTA1. |
+| TAK, Musepack | TAK codec 2 mono/stereo; Musepack SV8 with declared length. |
+| DSF, DSDIFF | Raw DSD only; 24-bit PCM at one eighth the bit rate. |
+
+## Container limits
+
+- **Ogg** supports sequential input and consecutive links with matching sample rate and channel count. Reassembled packets are limited to 16 MiB. Vorbis retains Vorbis channel order (up to eight channels) and assumes an initial PCM position of zero. Opus mapping families 0 and 1 produce 48 kHz PCM in WAVE order with pre-skip, gain and final trimming applied. No packet loss concealment.
+- **WebM** reads blocks in file order and handles unlaced, fixed, Xiph and EBML lacing. Positive `DiscardPadding` applies to the last packet in the block. Unknown-sized clusters, content encodings and timeline discontinuities are unsupported.
+- **M4A** accepts up to 256 audio tracks. A single normal-speed edit selects the playable interval; without one, all coded samples are emitted. ALAC supports blocks of up to 65,536 samples and a shorter final block.
+- **AAC** uses 1024-sample core blocks. Channel configuration zero requires a supported standard program configuration in the decoder configuration or first ADTS unit. HE-AAC supports explicit same-rate SBR in M4A and double-rate SBR signalled in the first unit. ADTS retains encoder delay and padding.
+
+`Probe` checks headers only. Decode sequentially to validate the payload.
