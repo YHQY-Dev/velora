@@ -26,6 +26,7 @@ var table = func() (t [256]uint32) {
 
 type bits struct {
 	src         *bufio.Reader
+	offset      int64
 	cache       uint64
 	count, used int
 	crc         uint32
@@ -73,7 +74,7 @@ func (b *bits) finish() error {
 	if b.crc != uint32(c[0])|uint32(c[1])<<8|uint32(c[2])<<16 || b.cache != 0 {
 		return invalid
 	}
-	*b = bits{src: b.src, crc: 0xb704ce}
+	*b = bits{src: b.src, crc: 0xb704ce, offset: b.offset + int64(b.used) + 3}
 	return nil
 }
 
@@ -117,13 +118,15 @@ func (b *bits) config() (config, error) {
 
 type Stream struct {
 	config
-	b            bits
-	planes       [2][]int32
-	pcm, pending []byte
-	index        int
-	pos          int64
-	err          error
-	done         bool
+	b             bits
+	planes        [2][]int32
+	pcm, pending  []byte
+	index         int
+	pos           int64
+	err           error
+	done          bool
+	points        []point
+	stride, limit int
 }
 
 func Open(src io.Reader) (*Stream, error) {
@@ -139,6 +142,7 @@ func Open(src io.Reader) (*Stream, error) {
 		if _, e := io.ReadFull(s.b.src, h[:]); e != nil {
 			return nil, io.ErrUnexpectedEOF
 		}
+		s.b.offset += 4
 		n := int(h[1]) | int(h[2])<<8 | int(h[3])<<16
 		switch h[0] & 127 {
 		case 0:
@@ -149,6 +153,8 @@ func Open(src io.Reader) (*Stream, error) {
 				s.planes[c] = make([]int32, s.block)
 			}
 			s.pcm = make([]byte, s.block*s.Channels*s.Depth/8)
+			s.b.offset += 4 // signature
+			s.ConfigureIndex(1, 1)
 			return s, nil
 		case 1:
 			if s.Rate != 0 {
@@ -166,6 +172,7 @@ func Open(src io.Reader) (*Stream, error) {
 			}
 			s.config = cfg
 		default:
+			s.b.offset += int64(n)
 			if _, e := s.b.src.Discard(n); e != nil {
 				return nil, io.ErrUnexpectedEOF
 			}
@@ -274,6 +281,9 @@ func (s *Stream) next() error {
 	s.index++
 	s.done = last
 	s.pos = end
+	if !last {
+		s.record()
+	}
 	return nil
 }
 func (s *Stream) Read(p []byte) (int, error) {

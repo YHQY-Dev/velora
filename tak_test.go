@@ -41,6 +41,25 @@ func TestTAK(t *testing.T) {
 			if e != nil || !bytes.Equal(tail, got[7555*d.Format().BitsPerSample/4:]) {
 				t.Fatal(e, len(tail))
 			}
+			// Force repeated thinning, then restore from a source with a prefix.
+			for _, budget := range []int{1, 48, 4096} {
+				src := bytes.NewReader(append([]byte("prefix"), p...))
+				src.Seek(6, io.SeekStart)
+				stream, err := velora.Open(src, velora.WithSeekPolicy(velora.SeekFast), velora.WithIndexBudget(budget))
+				if err != nil {
+					t.Fatal(err)
+				}
+				width := d.Format().BitsPerSample / 4
+				for _, frame := range []int{len(got)/width - 1, 0, 42017, 12002, len(got) / width, 30000} {
+					if err := velora.SeekFrame(stream, int64(frame)); err != nil {
+						t.Fatal(budget, frame, err)
+					}
+					out, err := io.ReadAll(stream)
+					if err != nil || !bytes.Equal(out, got[frame*width:]) {
+						t.Fatal(budget, frame, err)
+					}
+				}
+			}
 			p[len(p)-1] ^= 1
 			bad, e := velora.OpenTAK(bytes.NewReader(p))
 			if e == nil {

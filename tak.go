@@ -32,22 +32,11 @@ func openTAK(src, original io.Reader, prefix int64) (Decoder, error) {
 	if s == nil || pos < 0 {
 		return d, nil
 	}
+	r.ConfigureIndex(128, 4)
 	return &positioned{Decoder: d, seek: func(n int64) error {
 		if n < 0 || d.Frames != 0 && n > d.Frames {
 			return ErrFrameRange
 		}
-		if _, e := s.Seek(pos, io.SeekStart); e != nil {
-			return e
-		}
-		next, e := tak.Open(s)
-		if e != nil {
-			return e
-		}
-		if next.Rate != d.Rate || next.Channels != d.Channels || next.Depth != d.Depth || next.Frames != d.Frames {
-			return ErrFrameRange
-		}
-		d.Stream = next
-		_, e = io.CopyN(io.Discard, next, n*int64(next.Channels*next.Depth/8))
-		return e
+		return d.Locate(s, pos, n)
 	}}, nil
 }

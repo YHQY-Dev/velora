@@ -93,6 +93,9 @@ func Open(src io.Reader, opts ...Option) (Decoder, error) {
 		if o.policy == SeekDisabled {
 			return x.Decoder, nil
 		}
+		if t, ok := x.Decoder.(*takStream); ok {
+			t.ConfigureIndex(o.limits(128, 24))
+		}
 		if f, ok := x.Decoder.(flacStream); ok {
 			f.r.ConfigureIndex(o.limits(4096, 24))
 		}
