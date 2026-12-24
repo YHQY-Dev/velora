@@ -96,6 +96,7 @@ func (d *aacStream) init(p *packets.Audio) error {
 		c.Reset()
 	}
 	c.BackPairFirst = p.BackPairFirst()
+	c.FrontPairFirst = p.FrontPairFirst()
 	c.Downsampled = p.DownsampledSBR()
 	unit, e := p.Next()
 	if e != nil {

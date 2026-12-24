@@ -12,13 +12,13 @@ type Audio struct {
 	SampleRate, Channels int
 	// Priming and Frames describe the playable interval of a simple M4A edit.
 	// Frames is zero when no duration is signalled (including ADTS).
-	Priming, Frames             int64
-	src                         io.Reader
-	file                        io.ReaderAt
-	units                       []unit
-	data                        []byte
-	pending                     bool
-	sbr, downsampled, backFirst bool
+	Priming, Frames                        int64
+	src                                    io.Reader
+	file                                   io.ReaderAt
+	units                                  []unit
+	data                                   []byte
+	pending                                bool
+	sbr, downsampled, backFirst, pairFirst bool
 }
 type unit struct {
 	offset int64
@@ -47,10 +47,16 @@ func (a *Audio) DownsampledSBR() bool { return a.downsampled }
 // BackPairFirst reports an eight-channel program with the rear pair
 // coded before the side pair, rather than standard configuration order.
 func (a *Audio) BackPairFirst() bool { return a.backFirst }
+
+// FrontPairFirst reports a program already coded in output channel order.
+func (a *Audio) FrontPairFirst() bool { return a.pairFirst }
 func (a *Audio) program(c int) int {
-	if a.Channels != 0 && a.backFirst != (c == pce.BackFirst) {
+	pairFirst := c&pce.PairFirst != 0
+	c &^= pce.PairFirst
+	if a.Channels != 0 && (a.pairFirst != pairFirst || a.backFirst != (c == pce.BackFirst)) {
 		return 0
 	}
+	a.pairFirst = pairFirst
 	if c == pce.BackFirst {
 		a.backFirst = true
 		return 7

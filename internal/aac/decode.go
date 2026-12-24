@@ -14,19 +14,20 @@ var ErrInvalid = fault.Invalid("velora: malformed AAC access unit")
 var ErrUnsupported = fault.Feature("velora: unsupported AAC configuration")
 
 type Decoder struct {
-	rate, count   int
-	seed          uint32
-	priorSeed     uint32
-	last          []byte
-	quant         [1024]int16 // magnitude ≤ 8191 before pulse adjustment
-	pair          [2]channel
-	ch            []channel
-	work          synthesis
-	filter        []Filter
-	ext           *he.Decoder
-	started       bool
-	Downsampled   bool
-	BackPairFirst bool
+	rate, count    int
+	seed           uint32
+	priorSeed      uint32
+	last           []byte
+	quant          [1024]int16 // magnitude ≤ 8191 before pulse adjustment
+	pair           [2]channel
+	ch             []channel
+	work           synthesis
+	filter         []Filter
+	ext            *he.Decoder
+	started        bool
+	Downsampled    bool
+	BackPairFirst  bool
+	FrontPairFirst bool
 }
 
 func New(rate, channels int) (*Decoder, error) {
@@ -126,6 +127,9 @@ func (d *Decoder) Output(dst []byte, floating bool) error {
 	if d.BackPairFirst {
 		order[8] = [8]int{1, 2, 0, 7, 3, 4, 5, 6}
 	}
+	if d.FrontPairFirst {
+		order[d.count] = [8]int{0, 1, 2, 3, 4, 5, 6, 7}
+	}
 	for j, k := range order[d.count][:d.count] {
 		for frame, x := range d.ch[k].spec {
 			i := frame*d.count + j
@@ -159,6 +163,10 @@ func (d *Decoder) parseUnit(data []byte, skip bool) error {
 	b := bits{data: data}
 	if len(data) > 0 && data[0]>>5 == 5 {
 		cfg, f, end := pce.Parse(data, 3)
+		if (cfg&pce.PairFirst != 0) != d.FrontPairFirst {
+			return ErrUnsupported
+		}
+		cfg &^= pce.PairFirst
 		if (cfg == pce.BackFirst) != d.BackPairFirst {
 			return ErrUnsupported
 		}

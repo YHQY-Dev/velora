@@ -7,6 +7,10 @@ var Rates = [13]int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 1600
 // BackFirst denotes eight channels with the back pair before the side pair.
 const BackFirst = 8
 
+// PairFirst marks PCE streams whose raw elements are already in output
+// order. This flag is internal and is never an MPEG channel configuration.
+const PairFirst = 16
+
 // Parse returns the equivalent channel configuration, frequency index and
 // byte offset after the comment. A zero configuration is unsupported.
 func Parse(data []byte, start int) (int, int, int) {
@@ -43,7 +47,7 @@ func Parse(data []byte, start int) (int, int, int) {
 				tag := pair
 				// FFmpeg's 7.1 PCE declares back pair 2 then side pair 1
 				// in the back group, with the back pair coded first.
-				if i == 2 && back == 2 {
+				if i == 2 && back == 2 && groups[0] == "SP" {
 					tag = 2 - j
 				}
 				if v-16 != tag {
@@ -75,6 +79,17 @@ func Parse(data []byte, start int) (int, int, int) {
 		cfg = 1
 	case [3]string{"P", "", ""}:
 		cfg = 2
+	case [3]string{"PS", "", ""}, [3]string{"PS", "", "S"}, [3]string{"PS", "", "P"}, [3]string{"PS", "S", "P"}, [3]string{"PS", "S", "PP"}:
+		// Older encoders place the front pair before the center and may
+		// encode the fourth channel as SCE 1 rather than a dedicated LFE.
+		if lfe != 0 {
+			return 0, 0, 0
+		}
+		cfg = single + 2*pair
+		if cfg == 8 {
+			cfg = 7
+		}
+		cfg |= PairFirst
 	case [3]string{"SP", "", ""}:
 		cfg = 3
 	case [3]string{"SP", "", "S"}:
