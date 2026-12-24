@@ -15,7 +15,7 @@ Always process the returned prefix before handling an error. Either output may e
 
 `Info()` describes the source, not the output. A zero source bit depth denotes a lossy stream. Ogg reports the current link's codec; chained links must keep sample rate and channel count. MP3 only exposes a duration here when the decoder knows its playable bounds. AAC in ADTS has no edit list. Unknown lengths do not cause a scan.
 
-WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. Lossy codecs convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
+WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. For IEEE float WAVE, `OpenFloat32` bypasses integer conversion. `Open` rounds to nearest even, saturates to S32 and maps NaN to zero. FLAC depths 4–32 are left-aligned in the next whole byte width. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. Lossy codecs convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
 
 ## Positioning
 
@@ -28,7 +28,7 @@ WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float
 | `SeekBalanced` | 1× | 1× |
 | `SeekFast` | ¼× | 4× |
 
-Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC 64, Opus 18. The index is built lazily. Long streams discard alternate entries and double the spacing. Ogg needs a suitable page boundary; the nominal spacing is not a latency guarantee.
+Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC-LC 64, single-stream Opus 18, multistream Opus and HE-AAC 4. The index is built lazily. Long streams discard alternate entries and double the spacing. Ogg needs a suitable page boundary; the nominal spacing is not a latency guarantee.
 
 `WithIndexBudget(n)` reduces the count using estimated bytes per entry, rounded down to an even limit. A very small budget leaves only the origin or replay. It does not reserve memory or cap process RSS. Required codec history, sample tables, buffers, the initial state and allocator overhead are separate. Invalid options fail before consuming the source.
 
@@ -36,7 +36,7 @@ Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC 64, Opus 18. The index is bu
 
 Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported` a recognized but unsupported feature, `ErrCorrupt` invalid encoded structure, `ErrTruncated` an unexpected end (`io.ErrUnexpectedEOF`). Format-specific sentinels remain available. `io.EOF` is the normal end. `ErrFrameRange` and `ErrNotSeekable` are distinct. Underlying I/O failures need not belong to a codec category.
 
-`metadata.Read(io.ReadSeeker)` reads from byte zero and attempts to restore the cursor even after failure. Call it separately, not concurrently with decoding. A supported but untagged file returns empty tags. The parser handles common ID3v1/v2.2–2.4 frames, FLAC pictures and comments, the first Ogg link's Vorbis/Opus comments, RIFF INFO, AIFF text and embedded ID3, and iTunes-style MP4 `ilst` fields. It does not decrypt or decompress ID3 frames or fetch external artwork. The first nonempty field wins; front artwork takes priority. Cover bytes are encoded data and untrusted. ReplayGain fields are strings, not an instruction to change playback volume. Parsing uses a 32 MiB input budget plus structural limits, not a decoded-image memory guarantee.
+`metadata.Read(io.ReadSeeker)` reads from byte zero and attempts to restore the cursor even after failure. Call it separately, not concurrently with decoding. A supported but untagged file returns empty tags. The parser handles common ID3v1/v2.2–2.4 frames, FLAC pictures and comments, the first Ogg link's Vorbis/Opus/FLAC comments, trailing APEv2 text and front/back covers, RIFF/RF64 INFO, AIFF text and embedded ID3, and iTunes-style MP4 `ilst` fields. It does not decrypt or decompress ID3 frames or fetch external artwork. The first nonempty field wins; front artwork takes priority. Cover bytes are encoded data and untrusted. ReplayGain fields are strings, not an instruction to change playback volume. Parsing uses a 32 MiB input budget plus structural limits, not a decoded-image memory guarantee.
 
 ## Verification and release scope
 

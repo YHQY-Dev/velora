@@ -1,4 +1,10 @@
-# Velora v1.1.0
+# Velora v1.2.0
+
+- Adds IEEE float and RF64 WAVE, Ogg FLAC, 4–32-bit FLAC and APEv2 metadata.
+- Expands experimental decoding to multichannel ALAC and Opus, double-rate HE-AAC v1/v2 and WavPack hybrid base streams.
+- Reduces cold seek times on several formats and allocations for AAC and Opus. Full decode throughput varies; see the [measurements](performance.md#v120-vs-v110) and the validation notes below.
+
+## Historical changes: v1.1.0
 
 - The stable API check now rejects incompatible changes relative to `v1.0.0`, not compatible additions. Experimental codec boundaries below still apply.
 - WavPack uses a bounded block index and scans headers on cold seeks. Only decoded blocks have their payload CRC checked. M4A packet short reads now report `io.ErrUnexpectedEOF` rather than clean EOF.
@@ -19,11 +25,18 @@ The first stable release keeps the public API and decoder implementations of `v1
 
 | Format | Implemented boundary | Remaining validation |
 |---|---|---|
-| ALAC | Single-track M4A, mono/stereo, 16/24/32-bit integers, fixed block length except the last block. MP4 sample tables required. | Independent 32-bit encoder, uncommon edit lists and non-FFmpeg files. |
-| WavPack | 4.x/5.x integer lossless, mono/stereo, 32-bit block positions. Checks sample CRC and extended bits where present. Header-based seeks since v1.1.0. | More native encoder presets beyond FFmpeg. No hybrid/correction, DSD, multichannel groups, float or file MD5 verification. |
+| ALAC | Single-track M4A, 1–8 channels, 16/24/32-bit integers, fixed block length except the last block. MP4 sample tables required. | Independent 32-bit encoder, uncommon edit lists and non-FFmpeg files. |
+| WavPack | 4.x/5.x integer lossless or hybrid base, mono/stereo, 32-bit block positions. Checks sample CRC and extended bits where present. Header-based seeks since v1.1.0. | More native encoder presets beyond FFmpeg. No correction files, DSD, multichannel groups, float or file MD5 verification. |
 | Monkey's Audio | 3.99, standard descriptor and header, embedded frame table, 16/24-bit mono/stereo, below 4 GiB. Checks each decoded frame CRC. | Real-world coverage is limited to 16-bit stereo Normal. Validate other compression levels, 24-bit and pseudo-stereo separately. No legacy header, APEv2 tags or whole-file MD5 verification. |
 
 The readers bound packet, table or block sizes, not total decode time. For untrusted streams enforce application-level input, output and time limits. Container identification does not guarantee the next block is valid.
+
+### v1.2.0 validation
+
+- `go test -run 'TestRFC9639|TestFLACChannels|TestRF64LargeOffset|TestWaveFloatBoundaries' .` checks the three RFC 9639 Appendix D digests, FLAC depths 4–32 in four stereo assignments, RF64 addressing past 4 GiB without allocating a large file, and float saturation versus native output.
+- `FFMPEG=ffmpeg WAVPACK=wavpack go test -run 'TestExtendedFormats|TestHybrid' .` generates 5.1 ALAC and Opus, floating-point WAVE, RF64, WavPack APEv2 and Ogg FLAC fixtures and checks hybrid base decoding with the WavPack CLI (`-b3`, mono and stereo). No `.wvc` reconstruction. RF64 supports a large `data` chunk, not other chunks requiring size-table substitution.
+- `VELORA_HE=/path/to/testdata go test -run '^TestHE$' -v .` uses nine local ADTS/M4A inputs and matching `.ffmpeg.s16` references from CloudBurrow `aa9d97fa88beeae51bd40280621767963dc02bcc`, `third_party/aac-go/testdata`. The M4A probes account for the 2112-frame edit. These checks are not ISO certification. See [third-party provenance](../internal/aac/he/PROVENANCE.md).
+- `FFMPEG=ffmpeg LONG_STREAM=1 go test -timeout=15m -run '^TestLongStream$' .` checks eleven 15-minute files, reopening each before seeking. This tests exact positioning, not speed. Skipped payloads are not necessarily decoded or checksum-verified; use sequential playback for validation.
 
 Format references: [Apple Lossless](https://wiki.multimedia.cx/index.php/ALAC), [WavPack file format](https://www.wavpack.com/WavPack5FileFormat.pdf), [WavPack algorithm](https://www.wavpack.com/WavPack.pdf), [Monkey's Audio theory](https://monkeysaudio.com/theory.html), [APE file structure](https://wiki.multimedia.cx/index.php/Monkey%27s_Audio). Numeric range boundaries are part of the 3.98+ APE stream model. The implementation is tested against PCM, not linked to a reference decoder.
 

@@ -1,5 +1,25 @@
 # Audio decoder measurements
 
+## v1.2.0 vs v1.1.0
+
+Windows amd64, i5-14600K, Go 1.27.0, CGO disabled. Median of five 300 ms runs per case, separate runs of the two trees. The matrix uses 2.56 s generated stereo inputs; cold seek includes opening, seeking to 90% and reading four bytes. This is **not** a long-file latency bound. Times in microseconds, allocation in bytes per full decode.
+
+| Input | Cold seek, old → new | Decode, old → new | B/op, old → new |
+|---|---:|---:|---:|
+| FLAC | 787 → 29 | 857 → 857 | 25357 → 25357 |
+| MP3 | 619 → 22 | 711 → 681 | 46651 → 46649 |
+| Vorbis | 1725 → 687 | 1816 → 2066 | 366622 → 366670 |
+| Opus | 4208 → 4067 | 4660 → 4615 | 108304 → 82338 |
+| ADTS | 1045 → 334 | 1155 → 1244 | 100738 → 92598 |
+| AAC/M4A | 1059 → 347 | 1148 → 1171 | 104092 → 95957 |
+| Ogg FLAC | — → 236 | — → 1060 | — → 84190 |
+
+The improvements are concentrated in seeking and allocation. Full Vorbis and ADTS decode were slower in this run; do not infer a general throughput gain. Opus skips packing but still reconstructs predictive state. A separate HE-AAC microbenchmark (`go test -bench Synthesis -benchtime=300ms -count=3 ./internal/aac/he`) went from 134 to 73 µs per QMF synthesis after sharing symmetric modulation terms. This compares two development implementations, not a v1.1.0 HE decoder.
+
+```sh
+FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$/(ADTS|M4A|Opus|FLAC|MP3|Vorbis|OggFLAC)$/(Decode|ColdSeek)$' -benchmem -count=5 -benchtime=300ms .
+```
+
 ## v1.1.0 codec matrix
 
 ```sh

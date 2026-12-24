@@ -5,10 +5,10 @@
 Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。ALAC、WavPack 和 Monkey’s Audio 仍为实验性支持。详见[验证结果与已知限制](docs/release.md)。
 
 ```sh
-go get github.com/YHQY-Dev/velora@v1.1.0
+go get github.com/YHQY-Dev/velora@v1.2.0
 ```
 
-`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/WAVE、原生 FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC-LC、Ogg Vorbis 和 Ogg Opus。M4A（AAC-LC 或 ALAC）需要随机访问，其余格式可从管道读取。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
+`velora.Open(src)` 根据文件头识别 AIFF/AIFF-C、RIFF/RF64 WAVE、原生及 Ogg FLAC、WavPack、Monkey’s Audio、MP3、ADTS AAC、Ogg Vorbis 和 Ogg Opus。M4A（AAC 或 ALAC）需要随机访问，其余格式可从管道读取。也可以直接使用 `OpenWAVE`、`OpenFLAC`、`OpenMP3` 或 `OpenOgg`。
 
 ```go
 // src 为 io.Reader，dst 为接收原始 PCM 的 io.Writer。
@@ -23,20 +23,20 @@ return err
 
 输出保留采样率和声道数，按声道交错排列。整数无损格式保留原始位深。8 位为无符号整数；16、24、32 位为小端有符号整数。输入源由调用者关闭。
 
-- **ALAC（实验性）**：`OpenM4A` 支持单轨、单声道或立体声。常规包时长固定，最后一包可以更短；使用 MP4 采样表定位。
-- **WavPack（实验性）**：`OpenWavPack` 支持单声道或立体声整数无损块。不支持混合模式、浮点、DSD 和校正文件。定位从稀疏索引开始扫描块头，只解码目标块。
+- **ALAC（实验性）**：`OpenM4A` 支持单轨、1～8 声道。常规包时长固定，最后一包可以更短；使用 MP4 采样表定位。
+- **WavPack（实验性）**：`OpenWavPack` 支持单声道或立体声整数无损块及混合模式的有损基础流。不支持浮点、DSD 和 `.wvc` 校正文件。定位从稀疏索引开始扫描块头，只解码目标块。
 - **Monkey’s Audio（实验性）**：`OpenAPE` 支持带定位表的 3.99 版 16/24 位单声道或立体声文件，主要验证了 16 位立体声 Normal 模式。
 - **AIFF / AIFF-C**：`OpenAIFF` 支持最高 32 位整数 PCM，包括 `NONE` 和 `sowt`。要求整数采样率且 COMM 位于 SSND 前。输出按字节对齐，`Info()` 提供源文件的有效位深。
-- **WAVE**：读取首个整数 PCM 数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。不支持浮点 WAVE。
+- **WAVE**：读取首个 PCM 或 IEEE 浮点数据块，跳过未知块及填充。支持 [WAVEFORMATEXTENSIBLE](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible) 整数 PCM，保留容器位宽和声道顺序。32/64 位浮点默认饱和转换为 S32LE，`OpenFloat32` 输出不限幅。RF64 使用 `ds64` 的数据长度。
 - **FLAC**：依据 [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639) 实现，支持 1～8 声道、恒定值、原始采样、固定预测和 LPC。逐帧验证 CRC-8 和 CRC-16。如需额外校验整个音频流的 MD5，可从文件开头调用 `velora.VerifyFLAC(src)`；未提供摘要时返回 `ErrNoFLACDigest`。
 - **MP3（实验性）**：支持 MPEG-1/2/2.5 Layer III 的 9 种采样率（8～48 kHz），单声道、立体声、中侧与强度立体声，CBR 和 VBR，输出有符号 S16LE。`OpenMP3` 返回的解码器可通过 `Metadata()` 读取 Xing、Info 或 VBRI 的帧数和字节数。有效的 LAME 或兼容标签会触发无缝裁剪。暂不支持自由码率和 CRC 校验。
-- **Ogg Vorbis（实验性）**：支持 Floor 0/1、Residue 0/1/2，按 Vorbis 声道顺序输出 S16LE，校验页 CRC，按结束页的采样位置裁剪。支持同采样率、同声道数的链式播放，以及可跳转输入上的精确定位（复用已解码页的检查点）。不支持多流复用或 Ogg FLAC。30 秒立体声合成音频解码耗时 **15.33 ms**，详见[测试方法](docs/performance.md)。
+- **Ogg Vorbis（实验性）**：支持 Floor 0/1、Residue 0/1/2，按 Vorbis 声道顺序输出 S16LE，校验页 CRC，按结束页的采样位置裁剪。支持同采样率、同声道数的链式播放，以及可跳转输入上的精确定位（复用已解码页的检查点）。不支持多流复用。另支持 Ogg FLAC 1.0 映射。30 秒立体声合成音频解码耗时 **15.33 ms**，详见[测试方法](docs/performance.md)。
 
-- **AAC-LC（实验性）**：通过 `OpenADTS(src)` 或 `OpenM4A(readerAt, size)` 解码单声道、立体声 S16LE。支持单轨非分片 M4A 的单段正常速率编辑。可跳转输入通过稀疏检查点精确定位。不支持 SBR、PS 或 DRM。
+- **AAC（实验性）**：通过 `OpenADTS(src)` 或 `OpenM4A(readerAt, size)` 解码单声道、立体声 S16LE。支持单轨非分片 M4A 的单段正常速率编辑。可跳转输入通过稀疏检查点精确定位。首个访问单元带 SBR 时支持 HE-AAC v1/v2，按双倍采样率输出立体声（无 PS 的单声道复制到两侧）。不支持降采样 SBR 或 DRM。[SBR/PS 来源](internal/aac/he/NOTICE)。
 
-- **Ogg Opus（实验性）**：`OpenOgg` 可解码 SILK、CELT 和混合模式，输出 48 kHz S16LE（映射族 0，单声道或立体声），自动跳过编码前延迟、应用增益并裁剪尾部。30 秒立体声合成音频解码耗时 **75.78 ms**，详见[测试方法](docs/performance.md)。
+- **Ogg Opus（实验性）**：`OpenOgg` 可解码 SILK、CELT 和混合模式，输出 48 kHz S16LE（映射族 0 或 1，最多 8 声道，WAVE 声道顺序），自动跳过编码前延迟、应用增益并裁剪尾部。30 秒立体声合成音频解码耗时 **75.78 ms**，详见[测试方法](docs/performance.md)。
 
-`packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（单轨非分片 AAC-LC 或 ALAC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
+`packets` 子包提供 `OpenOpus`（Ogg）、`OpenADTS` 和 `OpenM4A`（单轨非分片 AAC 或 ALAC）。它们返回**压缩包，不是 PCM**。详见[格式范围和验证方式](docs/containers.md)。
 
 [FLAC 性能复测](docs/performance.md)：在 i5-14600K 上，两个 24 位 FLAC 样本的完整解码耗时从 `816c7b7` 的 103.50 / 203.41 ms 降至 **93.94 / 162.76 ms**。
 
@@ -44,7 +44,7 @@ return err
 
 [六种格式横向测试](benchmarks/audio/README.md)涵盖完整解码、首次输出、内存分配、定位和 FFmpeg 校验。配对测试中，解码 30 秒立体声合成 AAC-LC 耗时 **16.13 ms**；在此前的统一入口对比中，AAC 仍明显慢于 gen2brain/aac。
 
-输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；FLAC 和 MP3 边解码边建立稀疏索引，首次向前跳转可能需要解码此前的所有帧。MP3 从裁剪后第一个采样帧开始计数。默认策略下 Vorbis 和 AAC 最多保留 64 个检查点，Opus 最多保留 18 个，首次跳到未解码区间仍需顺序解码。详见[定位和精度实测](docs/performance.md)。
+输入可跳转时，先用 `s, ok := d.(velora.SeekableDecoder)` 判断能力，再调用 `s.SeekFrame(n)`。位置从 0 开始，单位是采样帧而不是字节。例如 `int64(d.Format().SampleRate)` 对应第 1 秒。WAVE 直接定位；定长块原生 FLAC 可二分探测帧头；MP3、Vorbis 和 AAC-LC 会跳过不必要的合成。Opus 和 HE-AAC 首次远跳仍可能需要从头解码。`metadata.Read` 新增 APEv2 文本和封面读取。详见[定位和精度实测](docs/performance.md)。
 
 ## 浮点输出、定位和标签
 
