@@ -24,7 +24,7 @@ var matrix = []matrixCase{
 	{"MP3", "libmp3lame", "mp3", false}, {"Vorbis", "libvorbis", "ogg", false},
 	{"Opus", "libopus", "opus", false}, {"ADTS", "aac", "aac", false},
 	{"M4A", "aac", "m4a", false}, {"ALAC", "alac", "m4a", true},
-	{"WavPack", "wavpack", "wv", true}, {"APE", "", "ape", true},
+	{"OggFLAC", "flac", "ogg", true}, {"WavPack", "wavpack", "wv", true}, {"APE", "", "ape", true},
 }
 
 func matrixFF(t testing.TB, args ...string) []byte {

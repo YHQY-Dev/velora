@@ -17,7 +17,7 @@ func TestLongStream(t *testing.T) {
 	if os.Getenv("LONG_STREAM") != "1" || ff == "" {
 		t.Skip("set LONG_STREAM=1 and FFMPEG")
 	}
-	for _, tc := range []struct{ name, codec, format string }{{"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
+	for _, tc := range []struct{ name, codec, format string }{{"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"OggFLAC", "flac", "ogg"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := t.TempDir() + "/long." + tc.format
 			args := []string{"-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(t*t*130+400*t)|0.25*sin(1043*t):s=48000:d=900", "-c:a", tc.codec}
@@ -71,6 +71,15 @@ func TestLongStream(t *testing.T) {
 			if pos%width != 0 || pos/width < rate*899 || pos/width > rate*901 {
 				t.Fatal("bad total", pos, width)
 			}
+			// Discard every checkpoint to exercise the cold forward path too.
+			if _, e = f.Seek(0, io.SeekStart); e != nil {
+				t.Fatal(e)
+			}
+			d, e = velora.Open(f)
+			if e != nil {
+				t.Fatal(e)
+			}
+			s = d.(velora.SeekableDecoder)
 			for _, i := range []int{7, 0, 5, 3, 6, 1, 4, 2, 7} {
 				if e := s.SeekFrame(offsets[i]); e != nil {
 					t.Fatal(offsets[i], e)
