@@ -9,7 +9,7 @@ on:
     inputs:
       baseline:
         description: Comparison commit or tag
-        default: v1.4.0
+        default: v2.0.0
         required: true
 permissions:
   contents: read
@@ -31,11 +31,11 @@ jobs:
       FFMPEG: ffmpeg
       BASE: ${{ github.event.pull_request.base.sha || inputs.baseline || github.event.before }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: candidate
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: stable
           cache-dependency-path: candidate/benchmarks/*/go.sum
@@ -52,14 +52,15 @@ jobs:
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
           go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 ./tests | tee ../results/matrix.txt
+          awk -f benchmarks/matrix.awk ../results/matrix.txt
           go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -count=1 ./tests
           go test -v -run '^TestRangeScrub$' -count=1 ./tests | tee ../results/ranges.txt
           go test -run '^$' -cpu=1 -bench '^BenchmarkCodecMatrix$/(ADTS|Vorbis|Opus|ALAC|WavPack|M4A)$/First$' -benchmem -benchtime=250ms -count=5 ./tests | tee ../results/startup.txt
           go test -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap.txt
           go test -tags purego -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap-scalar.txt
-          go test -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
-          go test -tags purego -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
-          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A)$' -count=1 ./tests
+          go test -cpu=1 -run '^TestFloat(Stereo|16)$' -bench '^BenchmarkFloat(Stereo|16)$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
+          go test -tags purego -cpu=1 -run '^TestFloat(Stereo|16)$' -bench '^BenchmarkFloat(Stereo|16)$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
+          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A|EAC3|WMA2|Matroska)$' -count=1 ./tests
       - name: Native and scalar checks
         if: matrix.lane == 'checks'
         working-directory: candidate
@@ -84,6 +85,7 @@ jobs:
           go test ./internal/aac -run '^$' -fuzz '^FuzzAccessUnit$' -fuzztime=20s -parallel=2
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
+          go test ./tests -run '^$' -fuzz '^FuzzProbeReplay$' -fuzztime=15s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2
           go test ./metadata -run '^$' -fuzz '^FuzzRead$' -fuzztime=15s -parallel=2
           go test ./internal/webm -run '^$' -fuzz '^FuzzLace$' -fuzztime=15s -parallel=2
@@ -110,7 +112,7 @@ jobs:
           cd ../flac
           FLAC_FILE="$RUNNER_TEMP/test.flac" go test -cpu=1 -bench=Decode -benchtime=150ms -count=3 | tee ../../../results/peers/flac.txt
         shell: bash
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         if: matrix.lane == 'performance' && env.BASE != '0000000000000000000000000000000000000000'
         with:
           path: baseline
@@ -131,7 +133,7 @@ jobs:
       - name: Compare AAC when the baseline supports it
         if: ${{ !cancelled() && hashFiles('baseline/aac.go', 'baseline/internal/decode/aac.go') != '' }}
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/aac AAC
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always() && (matrix.lane == 'matrix' || matrix.lane == 'performance')
         with:
           name: audio-${{ matrix.runner }}-${{ matrix.lane }}

@@ -6,14 +6,15 @@ jobs:
   public-api:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: stable
           cache: false
+      - run: bash .github/links.sh
       - name: Reject incompatible changes to the stable Go API
         run: |
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
@@ -40,10 +41,10 @@ jobs:
       matrix:
         go: ['1.20.x', stable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: ${{ matrix.go }}
           cache: false
