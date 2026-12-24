@@ -32,6 +32,7 @@ func TestAACSurround(t *testing.T) {
 					if e != nil {
 						t.Fatal(e)
 					}
+					randomSeeks(t, data, pcm)
 					ref := matrixFF(t, "-i", path, "-f", "s16le", "-")
 					if len(pcm) > len(ref) || len(pcm) < 48000*2*d.Format().Channels {
 						t.Fatal(len(pcm), len(ref))

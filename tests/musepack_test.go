@@ -11,7 +11,8 @@ import (
 	"testing"
 )
 
-func TestMusepackSV8(t *testing.T) {
+func musepackFixture(t testing.TB) ([]byte, string) {
+	t.Helper()
 	dir := os.Getenv("VELORA_MPC_TOOLS")
 	if dir == "" {
 		t.Skip("set VELORA_MPC_TOOLS to the Musepack tools directory")
@@ -30,6 +31,11 @@ func TestMusepackSV8(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	return p, ref
+}
+
+func TestMusepackSV8(t *testing.T) {
+	p, ref := musepackFixture(t)
 	checkProfile(t, p, velora.CodecMusepack)
 	d := matrixOpen(t, p)
 	got, e := io.ReadAll(d)
@@ -46,6 +52,7 @@ func TestMusepackSV8(t *testing.T) {
 			t.Fatal(i, delta)
 		}
 	}
+	randomSeeks(t, p, got)
 	if e := velora.SeekFrame(d, 21111); e != nil {
 		t.Fatal(e)
 	}

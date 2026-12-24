@@ -10,24 +10,30 @@ import (
 	"testing"
 )
 
-func TestTAK(t *testing.T) {
+func takFixture(t testing.TB, depth string) ([]byte, string) {
+	t.Helper()
 	tool := os.Getenv("VELORA_TAK")
 	if tool == "" {
 		t.Skip("set VELORA_TAK to tak-rs CLI")
 	}
+	dir := t.TempDir()
+	wav := filepath.Join(dir, "source.wav")
+	file := filepath.Join(dir, "stream.tak")
+	matrixFF(t, "-f", "lavfi", "-i", "anoisesrc=amplitude=0.05:seed=27:d=1.3:r=44100", "-ac", "2", "-c:a", "pcm_"+depth, wav)
+	if b, e := exec.Command(tool, "encode", "--high", wav, "-o", file).CombinedOutput(); e != nil {
+		t.Fatal(e, string(b))
+	}
+	p, e := os.ReadFile(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return p, wav
+}
+
+func TestTAK(t *testing.T) {
 	for _, depth := range []string{"s16le", "s24le", "u8"} {
 		t.Run(depth, func(t *testing.T) {
-			dir := t.TempDir()
-			wav := filepath.Join(dir, "source.wav")
-			file := filepath.Join(dir, "stream.tak")
-			matrixFF(t, "-f", "lavfi", "-i", "anoisesrc=amplitude=0.05:seed=27:d=1.3:r=44100", "-ac", "2", "-c:a", "pcm_"+depth, wav)
-			if b, e := exec.Command(tool, "encode", "--high", wav, "-o", file).CombinedOutput(); e != nil {
-				t.Fatal(e, string(b))
-			}
-			p, e := os.ReadFile(file)
-			if e != nil {
-				t.Fatal(e)
-			}
+			p, wav := takFixture(t, depth)
 			checkProfile(t, p, velora.CodecTAK)
 			d := matrixOpen(t, p)
 			want := matrixFF(t, "-i", wav, "-f", depth, "-")
@@ -35,6 +41,7 @@ func TestTAK(t *testing.T) {
 			if e != nil || !bytes.Equal(want, got) {
 				t.Fatal(e, len(got), len(want))
 			}
+			randomSeeks(t, p, got)
 			if e := velora.SeekFrame(d, 7555); e != nil {
 				t.Fatal(e)
 			}

@@ -23,11 +23,6 @@ func (r *rangeCounter) ReadAt(p []byte, off int64) (int, error) {
 }
 func TestRangeScrub(t *testing.T) {
 	for _, c := range matrix {
-		switch c.name {
-		case "MatroskaOpus", "WMA2", "AC3", "EAC3", "WavPack", "ALAC", "M4A", "ADTS", "Opus", "Vorbis", "FLAC", "MP3":
-		default:
-			continue
-		}
 		t.Run(c.name, func(t *testing.T) {
 			_, data := c.input(t)
 			want, e := io.ReadAll(matrixOpen(t, data))
@@ -54,6 +49,13 @@ func TestRangeScrub(t *testing.T) {
 			if (c.name == "AC3" || c.name == "EAC3") && r.calls > 128 {
 				t.Fatal("unbatched syncframe reads", r.calls)
 			}
+			switch c.name {
+			case "AC3", "EAC3", "WMA1", "WMA2":
+				if r.bytes > int64(len(data))*4 {
+					t.Fatal("missing indexed replay", r.bytes)
+				}
+			}
+			randomSeeks(t, data, want)
 			if r.bytes > int64(len(data))*12 {
 				t.Fatal("unexpected repeated full scans")
 			}

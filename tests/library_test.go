@@ -29,7 +29,7 @@ func TestLocalLibrary(t *testing.T) {
 			return nil
 		}
 		switch strings.ToLower(filepath.Ext(path)) {
-		case ".mp3", ".wav", ".flac", ".ogg", ".opus", ".oga", ".ape", ".wv", ".m4a", ".aac", ".aiff", ".aif", ".aifc", ".tta", ".w64", ".au", ".caf", ".dsf", ".dff", ".webm", ".mpc", ".tak":
+		case ".mp3", ".wav", ".flac", ".ogg", ".opus", ".oga", ".ape", ".wv", ".m4a", ".aac", ".aiff", ".aif", ".aifc", ".tta", ".w64", ".au", ".caf", ".dsf", ".dff", ".webm", ".mpc", ".tak", ".ac3", ".eac3", ".wma", ".asf", ".mka":
 		default:
 			return nil
 		}

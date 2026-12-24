@@ -10,8 +10,10 @@ import (
 	"testing"
 )
 
-func TestDSD(t *testing.T) {
-	const frames = 8195
+const dsdFrames = 8195
+
+func dsdFixtures() [][]byte {
+	const frames = dsdFrames
 	raw := make([]byte, frames*2)
 	rand.New(rand.NewSource(88)).Read(raw)
 	dsf := make([]byte, 92+6*4096)
@@ -46,14 +48,19 @@ func TestDSD(t *testing.T) {
 	prop = append(prop, chunk("CMPR", []byte("DSD \x01x"))...)
 	body := append([]byte("DSD "), chunk("PROP", prop)...)
 	dff := chunk("FRM8", append(body, chunk("DSD ", raw)...))
+	return [][]byte{dsf, dff}
+}
+func TestDSD(t *testing.T) {
+	const frames = dsdFrames
 	var ref []byte
-	for _, p := range [][]byte{dsf, dff} {
+	for _, p := range dsdFixtures() {
 		checkProfile(t, p, velora.CodecDSD)
 		d := matrixOpen(t, p)
 		pcm, e := io.ReadAll(d)
 		if e != nil || len(pcm) != frames*6 || d.Format().SampleRate != 352800 || ref != nil && !bytes.Equal(pcm, ref) {
 			t.Fatal(len(pcm), e)
 		}
+		randomSeeks(t, p, pcm)
 		ref = pcm
 		for _, n := range []int64{4095, 8194, 0, 4096, frames} {
 			if e := velora.SeekFrame(d, n); e != nil {

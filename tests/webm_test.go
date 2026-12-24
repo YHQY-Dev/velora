@@ -23,6 +23,7 @@ func TestWebM(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
+			randomSeeks(t, data, got)
 			want := matrixFF(t, "-i", path, "-f", "s16le", "-")
 			if len(got) != len(want) || len(got) == 0 {
 				t.Fatal(len(got), len(want))

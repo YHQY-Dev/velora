@@ -61,6 +61,7 @@ func TestHE(t *testing.T) {
 			if e != nil {
 				t.Fatal(d.Format(), e, len(got))
 			}
+			randomSeeks(t, data, got)
 			want, e := os.ReadFile(strings.TrimSuffix(path, filepath.Ext(path)) + ".ffmpeg.s16")
 			if e != nil {
 				t.Fatal(e)
