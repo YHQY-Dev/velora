@@ -26,6 +26,7 @@ type Stream struct {
 	pcm            [3 * 8]byte
 	pending        []byte
 	err            error
+	primed         bool
 }
 
 func Open(src io.ReaderAt, size int64) (*Stream, error) {
@@ -56,11 +57,7 @@ func Open(src io.ReaderAt, size int64) (*Stream, error) {
 	if s.Channels < 1 || s.Channels > 8 || s.Rate < 8 || s.Rate%8 != 0 || s.Rate > 49152000 || s.Frames <= 0 {
 		return nil, unsupported
 	}
-	s.cache = make([]byte, 4096*s.Channels)
 	s.Rate /= 8
-	if e = s.SeekFrame(0); e != nil {
-		return nil, e
-	}
 	return s, nil
 }
 func (s *Stream) dsf(size int64) error {
@@ -107,7 +104,7 @@ func (s *Stream) dff(start, end int64, prop bool) error {
 			return invalid
 		}
 		id := string(h[:4])
-		if n >= 4 {
+		if n >= 4 && (id == "PROP" || id == "FS  " || id == "CHNL" || id == "CMPR") {
 			if _, e := s.src.ReadAt(h[12:], start); e != nil {
 				return e
 			}
@@ -203,6 +200,13 @@ func (s *Stream) SeekFrame(n int64) error {
 	s.pending = nil
 	s.err = nil
 	s.pos = n
+	if n == s.Frames {
+		return nil
+	}
+	if s.cache == nil {
+		s.cache = make([]byte, 4096*s.Channels)
+	}
+	s.primed = true
 	for j := n - taps/2; j < n+taps/2; j++ {
 		if e := s.advance(j); e != nil {
 			s.err = e
@@ -220,6 +224,11 @@ func (s *Stream) Read(dst []byte) (int, error) {
 			}
 			if s.pos == s.Frames {
 				break
+			}
+			if !s.primed {
+				if e := s.SeekFrame(s.pos); e != nil {
+					return n, e
+				}
 			}
 			if e := s.advance(s.pos + taps/2); e != nil {
 				s.err = e

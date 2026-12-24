@@ -50,6 +50,18 @@ func dsdFixtures() [][]byte {
 	dff := chunk("FRM8", append(body, chunk("DSD ", raw)...))
 	return [][]byte{dsf, dff}
 }
+func TestDSDHeaderOnly(t *testing.T) {
+	for i, p := range dsdFixtures() {
+		end := []int{92, len(p) - dsdFrames*2}[i]
+		d, err := velora.OpenDSD(bytes.NewReader(p[:end]), int64(len(p)))
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		if _, err = d.Read(make([]byte, 6)); err == nil {
+			t.Fatal("missing payload")
+		}
+	}
+}
 func TestDSD(t *testing.T) {
 	const frames = dsdFrames
 	var ref []byte

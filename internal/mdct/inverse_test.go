@@ -3,8 +3,28 @@ package mdct
 import (
 	"math"
 	"math/rand"
+	"strconv"
 	"testing"
 )
+
+// Include both power-of-two and CELT mixed-radix transforms. Plan
+// construction and the shared twiddle cache are outside the hot loop.
+func BenchmarkInverse(b *testing.B) {
+	for _, n := range []int{120, 128, 480, 960, 1024, 2048} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			p := New(n)
+			in, out := make([]float64, n), make([]float64, 2*n)
+			for i := range in {
+				in[i] = math.Sin(float64(i) * 0.037)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				p.Inverse(in, out)
+			}
+		})
+	}
+}
 
 func TestSharedBasisPrivateWork(t *testing.T) {
 	for _, n := range []int{32, 64, 128, 256, 512, 1024, 2048, 4096, 120, 240, 480, 960} {

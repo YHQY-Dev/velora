@@ -30,10 +30,15 @@ func coefficients() (table [taps][256]int32) {
 	return
 }
 func filter(h *[taps]byte) int32 {
-	var v int32
-	for j, b := range h {
-		v += weights[j][b]
+	// Four independent sums for the first 24 byte taps, then the tail.
+	var a, b, c, d int32
+	for j := 0; j < taps-1; j += 4 {
+		a += weights[j][h[j]]
+		b += weights[j+1][h[j+1]]
+		c += weights[j+2][h[j+2]]
+		d += weights[j+3][h[j+3]]
 	}
+	v := a + b + c + d + weights[taps-1][h[taps-1]]
 	v = (v + 8) >> 4
 	if v > 8388607 {
 		return 8388607

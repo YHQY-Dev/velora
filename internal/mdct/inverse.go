@@ -17,7 +17,8 @@ type Plan struct {
 type basis struct {
 	roots, twist []complex128
 	order        []int
-	phase        []complex128
+	phase        [][4]complex128
+	triple       [][2]complex128
 }
 
 // Cache only the finite set of legal codec sizes. Streams never share work.
@@ -73,9 +74,16 @@ func newBasis(n int) *basis {
 	span := m
 	if m%15 == 0 {
 		span = m / 15
-		p.phase = make([]complex128, m)
+		// Store the factors in butterfly order. This also removes
+		// strided phase indexing from both mixed-radix passes.
+		root := func(i int) complex128 { return cmplx.Rect(1, 2*math.Pi*float64(i)/float64(m)) }
+		p.phase = make([][4]complex128, 3*span)
 		for i := range p.phase {
-			p.phase[i] = cmplx.Rect(1, 2*math.Pi*float64(i)/float64(m))
+			p.phase[i] = [4]complex128{root(i), root(2 * i), root(3 * i), root(4 * i)}
+		}
+		p.triple = make([][2]complex128, span)
+		for i := range p.triple {
+			p.triple[i] = [2]complex128{root(5 * i), root(10 * i)}
 		}
 	}
 	for j := 0; j < m; j++ {
@@ -103,26 +111,29 @@ func newBasis(n int) *basis {
 func imaginaryScale(x complex128, k float64) complex128 { return complex(-imag(x)*k, real(x)*k) }
 
 func (p *Plan) combine(h int) {
-	w, r := p.work, p.phase
+	w := p.work
 	for base := 0; base < len(w); base += 3 * h {
-		for j := 0; j < h; j++ {
-			i := base + j
-			a, b, c := w[i], w[i+h]*r[5*j], w[i+2*h]*r[10*j]
+		a0, b0, c0 := w[base:base+h], w[base+h:base+2*h], w[base+2*h:base+3*h]
+		for i := range a0 {
+			r := &p.triple[i]
+			a, b, c := a0[i], b0[i]*r[0], c0[i]*r[1]
 			sum := b + c
 			u, v := a-.5*sum, imaginaryScale(b-c, .8660254037844386)
-			w[i], w[i+h], w[i+2*h] = a+sum, u+v, u-v
+			a0[i], b0[i], c0[i] = a+sum, u+v, u-v
 		}
 	}
 	h *= 3
-	for i := 0; i < h; i++ {
-		a, b, c, d, e := w[i], w[i+h]*r[i], w[i+2*h]*r[2*i], w[i+3*h]*r[3*i], w[i+4*h]*r[4*i]
+	a0, b0, c0, d0, e0 := w[:h], w[h:2*h], w[2*h:3*h], w[3*h:4*h], w[4*h:5*h]
+	for i := range a0 {
+		r := &p.phase[i]
+		a, b, c, d, e := a0[i], b0[i]*r[0], c0[i]*r[1], d0[i]*r[2], e0[i]*r[3]
 		s, t := b+e, c+d
 		u, v := b-e, c-d
 		const c1, c2 = .30901699437494745, -.80901699437494745
 		const s1, s2 = .9510565162951535, .5877852522924731
 		x, y := a+c1*s+c2*t, a+c2*s+c1*t
 		z, q := imaginaryScale(u, s1)+imaginaryScale(v, s2), imaginaryScale(u, s2)-imaginaryScale(v, s1)
-		w[i], w[i+h], w[i+2*h], w[i+3*h], w[i+4*h] = a+s+t, x+z, y+q, y-q, x-z
+		a0[i], b0[i], c0[i], d0[i], e0[i] = a+s+t, x+z, y+q, y-q, x-z
 	}
 }
 
