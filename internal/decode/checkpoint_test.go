@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ func TestHeaderCursorSurvivesThinning(t *testing.T) {
 	var index seekIndex
 	index.add(0, nil, func() {})
 	for n := int64(1); n <= 50000; n++ {
-		if index.due(n, PCMFormat{1, 1, 16}) {
+		if index.due(n, PCMFormat{SampleRate: 1, Channels: 1, BitsPerSample: 16}) {
 			index.add(n, nil, func() {})
 		}
 	}
@@ -24,7 +24,7 @@ func TestHeaderCursorSurvivesThinning(t *testing.T) {
 
 func TestIndexThinning(t *testing.T) {
 	var index seekIndex
-	format := PCMFormat{1, 1, 16}
+	format := PCMFormat{SampleRate: 1, Channels: 1, BitsPerSample: 16}
 	var restored int64
 	for n := int64(1); n <= 50000; n++ {
 		if index.due(n, format) {

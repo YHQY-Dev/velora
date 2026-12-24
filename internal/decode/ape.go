@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"github.com/YHQY-Dev/velora/v2/internal/ape"
@@ -10,8 +10,10 @@ const ContainerAPE Container = "ape"
 
 type apeTrack struct{ *ape.Stream }
 
-func (d apeTrack) Format() PCMFormat { return PCMFormat{d.Rate, d.Channels, d.Depth} }
-func (d apeTrack) Info() StreamInfo  { return info(CodecAPE, ContainerAPE, d.Format(), d.Frames) }
+func (d apeTrack) Format() PCMFormat {
+	return PCMFormat{SampleRate: d.Rate, Channels: d.Channels, BitsPerSample: d.Depth}
+}
+func (d apeTrack) Info() StreamInfo { return info(CodecAPE, ContainerAPE, d.Format(), d.Frames) }
 
 // OpenAPE opens a Monkey's Audio 3.99 stream with an embedded seek table.
 func OpenAPE(src io.Reader) (Decoder, error) { return openAPE(src, src, 0) }

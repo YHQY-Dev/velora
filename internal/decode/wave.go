@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"encoding/binary"
@@ -16,6 +16,7 @@ var (
 // trailing metadata. The caller owns the underlying reader.
 type waveReader struct {
 	frames int64
+	layout ChannelLayout
 	format PCMFormat
 	data   io.LimitedReader
 	fp     *waveFloat
@@ -113,6 +114,7 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				return nil, err
 			}
 			fields := [16]byte(header[:16])
+			r.layout = basicLayout(int(le.Uint16(fields[2:])))
 			if le.Uint16(fields[:]) == 0xfffe {
 				if size < 40 {
 					return nil, ErrInvalidWAVE
@@ -122,6 +124,10 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				}
 				if err := validateExtension(fields, header[:24], size); err != nil {
 					return nil, err
+				}
+				r.layout = ChannelLayout(le.Uint32(header[4:]))
+				if !r.layout.Valid(int(le.Uint16(fields[2:]))) {
+					r.layout = 0
 				}
 				le.PutUint16(fields[:], le.Uint16(header[8:]))
 				padded -= 24

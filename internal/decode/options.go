@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"errors"
@@ -20,6 +20,7 @@ var ErrInvalidOption = errors.New("velora: invalid decoder option")
 type options struct {
 	policy SeekPolicy
 	budget int
+	track  int // one-based; zero uses the container default
 }
 
 // Option configures Open and OpenFloat32. Later options of the same kind win.
@@ -33,6 +34,7 @@ func WithSeekPolicy(p SeekPolicy) Option { return Option{1, int(p)} }
 // WithIndexBudget sets a positive byte target for optional checkpoints.
 // Estimates exclude mandatory headers, the origin, packet buffers and allocator overhead.
 func WithIndexBudget(bytes int) Option { return Option{2, bytes} }
+func WithTrack(index int) Option       { return Option{3, index} }
 func parseOptions(opts []Option) (options, error) {
 	var o options
 	for _, arg := range opts {
@@ -47,6 +49,11 @@ func parseOptions(opts []Option) (options, error) {
 				return o, ErrInvalidOption
 			}
 			o.budget = arg.value
+		case 3:
+			if arg.value < 0 || arg.value == int(^uint(0)>>1) {
+				return o, ErrInvalidOption
+			}
+			o.track = arg.value + 1
 		default:
 			return o, ErrInvalidOption
 		}
@@ -75,11 +82,17 @@ func (o options) limits(max, cost int) (int, int) {
 
 // Open detects the container and returns interleaved integer PCM.
 func Open(src io.Reader, opts ...Option) (Decoder, error) {
+	if src == nil {
+		return nil, ErrInvalidOption
+	}
 	o, e := parseOptions(opts)
 	if e != nil {
 		return nil, e
 	}
 	d, e := detect(src, o)
+	if e == io.EOF {
+		return nil, io.ErrUnexpectedEOF
+	}
 	if e != nil {
 		return nil, e
 	}

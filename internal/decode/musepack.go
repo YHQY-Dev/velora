@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"github.com/YHQY-Dev/velora/v2/internal/musepack"
@@ -10,7 +10,9 @@ const ContainerMusepack Container = "mpc"
 
 type mpcStream struct{ *musepack.Decoder }
 
-func (d *mpcStream) Format() PCMFormat { return PCMFormat{d.Rate, d.Channels, 16} }
+func (d *mpcStream) Format() PCMFormat {
+	return PCMFormat{SampleRate: d.Rate, Channels: d.Channels, BitsPerSample: 16}
+}
 func (d *mpcStream) Info() StreamInfo {
 	return info(CodecMusepack, ContainerMusepack, d.Format(), d.Frames)
 }

@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"bytes"

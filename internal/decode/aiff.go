@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"encoding/binary"
@@ -101,7 +101,7 @@ func openAIFF(src, original io.Reader) (Decoder, error) {
 					return nil, ErrUnsupportedAIFF
 				}
 			}
-			d.format = PCMFormat{rate, channels, 8 * ((depth + 7) / 8)}
+			d.format = PCMFormat{SampleRate: rate, Channels: channels, BitsPerSample: 8 * ((depth + 7) / 8)}
 			d.info = info(CodecPCM, kind, d.format, frames)
 			d.info.BitsPerSample = depth
 		case "SSND":

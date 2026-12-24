@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"io"
@@ -74,9 +74,9 @@ func (d *aacStream) Format() PCMFormat {
 		depth = 32
 	}
 	if d.he != nil {
-		return PCMFormat{len(d.he) / 4096 * d.source.SampleRate, 2, depth}
+		return PCMFormat{SampleRate: len(d.he) / 4096 * d.source.SampleRate, Channels: 2, BitsPerSample: depth}
 	}
-	return PCMFormat{d.source.SampleRate, d.source.Channels, depth}
+	return PCMFormat{SampleRate: d.source.SampleRate, Channels: d.source.Channels, BitsPerSample: depth}
 }
 func (d *aacStream) init(p *packets.Audio) error {
 	c := d.codec

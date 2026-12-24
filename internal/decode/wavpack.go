@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"github.com/YHQY-Dev/velora/v2/internal/wv"
@@ -10,7 +10,9 @@ const ContainerWavPack Container = "wv"
 
 type wavpackStream struct{ *wv.Stream }
 
-func (d *wavpackStream) Format() PCMFormat { return PCMFormat{d.Rate, d.Channels, d.Depth} }
+func (d *wavpackStream) Format() PCMFormat {
+	return PCMFormat{SampleRate: d.Rate, Channels: d.Channels, BitsPerSample: d.Depth}
+}
 func (d *wavpackStream) Info() StreamInfo {
 	return info(CodecWavPack, ContainerWavPack, d.Format(), d.Frames)
 }

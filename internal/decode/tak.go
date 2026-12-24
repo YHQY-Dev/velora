@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"github.com/YHQY-Dev/velora/v2/internal/tak"
@@ -10,7 +10,9 @@ const ContainerTAK Container = "tak"
 
 type takStream struct{ *tak.Stream }
 
-func (d *takStream) Format() PCMFormat { return PCMFormat{d.Rate, d.Channels, d.Depth} }
+func (d *takStream) Format() PCMFormat {
+	return PCMFormat{SampleRate: d.Rate, Channels: d.Channels, BitsPerSample: d.Depth}
+}
 func (d *takStream) Info() StreamInfo {
 	frames := d.Frames
 	if frames == 0 {

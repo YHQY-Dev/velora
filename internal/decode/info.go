@@ -1,11 +1,11 @@
-package velora
+package decode
 
 import (
 	"errors"
 	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"github.com/YHQY-Dev/velora/v2/internal/opus"
+	"github.com/YHQY-Dev/velora/v2/stream"
 	"io"
-	"time"
 )
 
 // Match categories with errors.Is. Truncation retains io.ErrUnexpectedEOF identity.
@@ -16,8 +16,8 @@ var (
 	ErrNotSeekable = errors.New("velora: seeking unavailable")
 )
 
-type Codec string
-type Container string
+type Codec = stream.Codec
+type Container = stream.Container
 
 const (
 	CodecPCM      Codec     = "pcm"
@@ -35,46 +35,30 @@ const (
 	ContainerWebM Container = "webm"
 )
 
-// StreamInfo describes the source, not the chosen output representation.
-// BitsPerSample is zero for lossy streams; TotalFrames is -1 if unknown.
-type StreamInfo struct {
-	Codec                               Codec
-	Container                           Container
-	SampleRate, Channels, BitsPerSample int
-	TotalFrames                         int64
-}
+type StreamInfo = stream.Info
 
-// Duration reports playable time when known and representable, rounded down.
-func (s StreamInfo) Duration() (time.Duration, bool) {
-	r := int64(s.SampleRate)
-	if r <= 0 || s.TotalFrames < 0 {
-		return 0, false
-	}
-	sec, rem := s.TotalFrames/r, s.TotalFrames%r
-	const max = 1<<63 - 1
-	if sec > max/int64(time.Second) || r > 1<<32 {
-		return 0, false
-	}
-	ns := time.Duration(sec)*time.Second + time.Duration(rem*int64(time.Second)/r)
-	if ns < 0 {
-		return 0, false
-	}
-	return ns, true
-}
 func info(c Codec, k Container, f PCMFormat, n int64) StreamInfo {
 	depth := 0
 	switch c {
 	case CodecPCM, CodecFLAC, CodecAPE, CodecWavPack, CodecALAC, CodecTTA, CodecTAK:
 		depth = f.BitsPerSample
 	}
-	return StreamInfo{c, k, f.SampleRate, f.Channels, depth, n}
+	s := StreamInfo{Codec: c, Container: k, SampleRate: f.SampleRate, Channels: f.Channels, BitsPerSample: depth, TotalFrames: n, Layout: layout(c, f.Channels), SourceRate: f.SampleRate, TrimStart: -1, TrimEnd: -1}
+	if c == CodecPCM {
+		s.TrimStart, s.TrimEnd = 0, 0
+		s.NominalBitrate = int64(f.SampleRate) * int64(f.Channels) * int64(depth)
+		s.AverageBitrate = s.NominalBitrate
+	}
+	return s
 }
 func (d *waveReader) Info() StreamInfo {
 	f := d.Format()
 	if d.fp != nil {
 		f.BitsPerSample = d.fp.width * 8
 	}
-	return info(CodecPCM, ContainerWAVE, f, d.frames)
+	s := info(CodecPCM, ContainerWAVE, f, d.frames)
+	s.Layout = d.layout
+	return s
 }
 func (d flacStream) Info() StreamInfo {
 	f := d.Format()
@@ -82,7 +66,19 @@ func (d flacStream) Info() StreamInfo {
 	return info(CodecFLAC, ContainerFLAC, f, d.r.TotalFrames())
 }
 func (d mp3Stream) Info() StreamInfo {
-	return info(CodecMP3, ContainerMP3, d.Format(), d.r.TotalFrames())
+	s := info(CodecMP3, ContainerMP3, d.Format(), d.r.TotalFrames())
+	m := d.r.Info
+	if m.Gapless {
+		s.TrimStart, s.TrimEnd = int64(m.EncoderDelay), int64(m.EndPadding)
+	}
+	if m.Frames != 0 && m.Bytes != 0 {
+		samples := int64(1152)
+		if s.SampleRate < 32000 {
+			samples = 576
+		}
+		s.AverageBitrate = int64(m.Bytes) * 8 * int64(s.SampleRate) / (int64(m.Frames) * samples)
+	}
+	return s
 }
 func (d floatMP3) Info() StreamInfo { return mp3Stream{d.r}.Info() }
 func (d *oggStream) Info() StreamInfo {
@@ -96,10 +92,15 @@ func (d *oggStream) Info() StreamInfo {
 	case *opus.Decoder, *opus.Multi:
 		c = CodecOpus
 	}
+	k := ContainerOgg
 	if d.src == nil {
-		return info(c, ContainerWebM, d.Format(), -1)
+		k = ContainerWebM
 	}
-	return info(c, ContainerOgg, d.Format(), -1)
+	s := info(c, k, d.Format(), -1)
+	if p, ok := d.link.Reader.(interface{ PreSkip() uint16 }); ok {
+		s.TrimStart = int64(p.PreSkip())
+	}
+	return s
 }
 func (d *aacStream) Info() StreamInfo {
 	n := d.source.Frames
@@ -109,13 +110,10 @@ func (d *aacStream) Info() StreamInfo {
 	if n == 0 {
 		n = -1
 	}
-	return info(CodecAAC, d.container, d.Format(), n)
-}
-
-// SeekFrame works on either decoder family. A failed seek can move the cursor.
-func SeekFrame(d interface{ Info() StreamInfo }, frame int64) error {
-	if s, ok := d.(interface{ SeekFrame(int64) error }); ok {
-		return s.SeekFrame(frame)
+	s := info(CodecAAC, d.container, d.Format(), n)
+	s.SourceRate = d.source.SampleRate
+	if d.container == ContainerM4A {
+		s.TrimStart = d.source.Priming * int64(s.SampleRate/s.SourceRate)
 	}
-	return ErrNotSeekable
+	return s
 }

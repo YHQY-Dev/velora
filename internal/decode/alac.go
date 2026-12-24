@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"github.com/YHQY-Dev/velora/v2/internal/alac"
@@ -17,11 +17,14 @@ type losslessTrack struct {
 }
 
 func (d *losslessTrack) Format() PCMFormat {
-	return PCMFormat{d.original.SampleRate, d.original.Channels, d.original.ALAC.Depth}
+	return PCMFormat{SampleRate: d.original.SampleRate, Channels: d.original.Channels, BitsPerSample: d.original.ALAC.Depth}
 }
 func (d *losslessTrack) Info() StreamInfo {
 	f := d.Format()
-	return info(CodecALAC, ContainerM4A, f, d.original.Frames)
+	s := info(CodecALAC, ContainerM4A, f, d.original.Frames)
+	s.TrimStart = d.original.Priming
+	s.TrimEnd = d.original.ALAC.Samples - s.TrimStart - s.TotalFrames
+	return s
 }
 func openLossless(p *packets.Audio) (Decoder, error) {
 	n := p.ALAC.Block * p.Channels

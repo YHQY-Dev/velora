@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"io"
@@ -104,7 +104,7 @@ func (d *oggStream) Format() PCMFormat {
 	if d.floating {
 		depth = 32
 	}
-	return PCMFormat{d.link.Rate, d.link.Channels, depth}
+	return PCMFormat{SampleRate: d.link.Rate, Channels: d.link.Channels, BitsPerSample: depth}
 }
 func (d *oggStream) Read(p []byte) (int, error) {
 	if len(p) == 0 {
@@ -141,6 +141,7 @@ func (d *oggStream) Read(p []byte) (int, error) {
 }
 
 type seekOgg struct {
+	webmTrack int
 	*oggStream
 	s           io.ReadSeeker
 	origin      int64
@@ -220,7 +221,7 @@ func (d *seekOgg) SeekFrame(frame int64) error {
 		if d.src == nil {
 			input = nil
 			section := d.s.(*io.SectionReader)
-			link, e = webmLink(section, section.Size())
+			link, e = webmLink(section, section.Size(), d.webmTrack)
 		} else {
 			link, e = readLink(d.s)
 		}

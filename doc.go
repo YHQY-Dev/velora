@@ -1,5 +1,3 @@
-// Package velora decodes WAVE, AIFF, FLAC, ALAC, WavPack, Monkey's Audio,
-// MP3, AAC-LC, Ogg Vorbis and Ogg Opus.
-// Open reads integer PCM bytes; OpenFloat32 reads interleaved float samples.
-// Both report source information without requiring a duration scan.
+// Package velora decodes audio streams to interleaved integer or float32 PCM.
+// The caller owns the input. Reads count bytes or samples; seeks count frames.
 package velora

@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"encoding/binary"
@@ -44,7 +44,7 @@ func openAU(src, original io.Reader) (Decoder, error) {
 	if e := skipPCM(src, offset-24); e != nil {
 		return nil, e
 	}
-	return pcmPayload(src, original, ContainerAU, PCMFormat{int(u(h[12:])), int(u(h[16:])), 8 * int(enc-1)}, false, int64(n))
+	return pcmPayload(src, original, ContainerAU, PCMFormat{SampleRate: int(u(h[12:])), Channels: int(u(h[16:])), BitsPerSample: 8 * int(enc-1)}, false, int64(n))
 }
 
 func openCAF(src, original io.Reader) (Decoder, error) {
@@ -82,7 +82,7 @@ func openCAF(src, original io.Reader) (Decoder, error) {
 			if be.Uint32(h[:]) != 0 {
 				return nil, errPCMEncoding
 			}
-			return pcmPayload(src, original, ContainerCAF, PCMFormat{int(rate), int(channels), int(depth)}, flags == 2, n-4)
+			return pcmPayload(src, original, ContainerCAF, PCMFormat{SampleRate: int(rate), Channels: int(channels), BitsPerSample: int(depth)}, flags == 2, n-4)
 		}
 		if e := skipPCM(src, n); e != nil {
 			return nil, e

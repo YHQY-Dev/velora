@@ -1,4 +1,4 @@
-package velora
+package decode
 
 import (
 	"github.com/YHQY-Dev/velora/v2/internal/layer3"
@@ -8,23 +8,13 @@ import (
 // FloatMP3 reads interleaved float32 samples, not bytes. Full scale is 1;
 // overshoots are preserved. Frame positions count samples per channel.
 type FloatMP3 interface {
-	Read([]float32) (int, error)
-	Info() StreamInfo
-	SampleRate() int
-	Channels() int
+	FloatDecoder
 	Metadata() MP3Metadata
 }
 
-// SeekableFloatMP3 is available when the source supports seeking.
-type SeekableFloatMP3 interface {
-	FloatMP3
-	SeekFrame(int64) error
-}
 type floatMP3 struct{ r *layer3.Reader }
 
 func (d floatMP3) Read(p []float32) (int, error) { return d.r.ReadFloat(p) }
-func (d floatMP3) SampleRate() int               { return d.r.Rate }
-func (d floatMP3) Channels() int                 { return d.r.Channels }
 func (d floatMP3) Metadata() MP3Metadata         { return d.r.Info }
 
 type seekFloat struct{ floatMP3 }
