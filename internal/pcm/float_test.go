@@ -3,6 +3,7 @@ package pcm
 import (
 	"encoding/binary"
 	"math"
+	"runtime"
 	"testing"
 )
 
@@ -33,7 +34,14 @@ func TestFloatStereo(t *testing.T) {
 func BenchmarkFloatStereo(b *testing.B) {
 	var x, y [1024]float64
 	var dst [8192]byte
+	for i := range x {
+		x[i], y[i] = math.Sin(float64(i))*32767, math.Cos(float64(i))*32767
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		FloatStereo(dst[:], x[:], y[:], 1./32768)
+		// The pure-Go path can inline, so keep every output observable.
+		runtime.KeepAlive(dst[:])
 	}
 }
