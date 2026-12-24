@@ -20,7 +20,7 @@ type Stream struct {
 	src            io.ReaderAt
 	offset, pos    int64
 	reverse        bool
-	cache          [8][4096]byte
+	cache          []byte
 	base           int64
 	history        [8][taps]byte
 	pcm            [3 * 8]byte
@@ -56,6 +56,7 @@ func Open(src io.ReaderAt, size int64) (*Stream, error) {
 	if s.Channels < 1 || s.Channels > 8 || s.Rate < 8 || s.Rate%8 != 0 || s.Rate > 49152000 || s.Frames <= 0 {
 		return nil, unsupported
 	}
+	s.cache = make([]byte, 4096*s.Channels)
 	s.Rate /= 8
 	if e = s.SeekFrame(0); e != nil {
 		return nil, e
@@ -166,19 +167,13 @@ func (s *Stream) advance(frame int64) error {
 		s.base = -1
 		if s.DSF {
 			for ch := 0; ch < s.Channels; ch++ {
-				if _, e := s.src.ReadAt(s.cache[ch][:n], off+int64(ch*4096)); e != nil {
+				if _, e := s.src.ReadAt(s.cache[ch*4096:int64(ch*4096)+n], off+int64(ch*4096)); e != nil {
 					return e
 				}
 			}
 		} else {
-			var p [4096 * 8]byte
-			if _, e := s.src.ReadAt(p[:n*int64(s.Channels)], off); e != nil {
+			if _, e := s.src.ReadAt(s.cache[:n*int64(s.Channels)], off); e != nil {
 				return e
-			}
-			for i := 0; i < int(n); i++ {
-				for c := 0; c < s.Channels; c++ {
-					s.cache[c][i] = p[i*s.Channels+c]
-				}
 			}
 		}
 		s.base = base
@@ -186,7 +181,12 @@ func (s *Stream) advance(frame int64) error {
 	for c := 0; c < s.Channels; c++ {
 		b := byte(0x69)
 		if frame >= 0 && frame < s.Frames {
-			b = s.cache[c][frame%4096]
+			i := int(frame % 4096)
+			if s.DSF {
+				b = s.cache[c*4096+i]
+			} else {
+				b = s.cache[i*s.Channels+c]
+			}
 			if s.reverse {
 				b = bits.Reverse8(b)
 			}
