@@ -30,9 +30,13 @@ func TestRiceMatchesBitReader(t *testing.T) {
 		for skip := 0; skip < 8; skip++ {
 			data := make([]byte, 4096)
 			rng.Read(data)
-			if k < 16 {
-				for i := 8; i < 25; i++ {
-					data[i] = 0
+			if k <= 24 {
+				// Force repeated short-word fallbacks among ordinary groups.
+				// Even at k=24 these runs fit the residual range.
+				for start := 8; start < len(data)-17; start += 113 {
+					for i := start; i < start+17; i++ {
+						data[i] = 0
+					}
 				}
 			} else {
 				for i := range data {

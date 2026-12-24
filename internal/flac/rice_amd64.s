@@ -34,7 +34,7 @@ TEXT ·hasLZCNT(SB), NOSPLIT, $0-1
 // speculative stores are within out and will be overwritten.
 #define TRY(OFF) \
  LZCNTQ DX,AX; \
- LEAQ 1(AX)(R10*1),CX; \
+ LEAQ (AX)(R15*1),CX; \
  ADDQ CX,R13; \
  SHLXQ R10,AX,AX; \
  MOVQ DX,R8; \
@@ -60,8 +60,52 @@ TEXT ·riceWords(SB), NOSPLIT, $0-64
  MOVQ $1,R12
  SHLXQ R10,R12,R12
  DECQ R12
- CMPQ R10,$8
+ LEAQ 1(R10),R15
+ CMPQ R10,$4
  JB load
+ CMPQ R10,$17
+ JB group
+ // Three high-k codes rarely fit one word. Fetch overlapping windows
+ // together: after two codes at least 36 bits have been consumed.
+wide:
+ LEAQ 4(BX),AX
+ CMPQ AX,R9
+ JA load
+ MOVQ R11,AX
+ SHRQ $3,AX
+ LEAQ 4(AX),CX
+ CMPQ CX,last+8(FP)
+ JA load
+ MOVQ (SI)(AX*1),DX
+ BSWAPQ DX
+ MOVQ 4(SI)(AX*1),R9
+ BSWAPQ R9
+ MOVQ R11,R13
+ ANDQ $7,R13
+ SHLXQ R13,DX,DX
+ TRY(0)
+ TRY(8)
+ MOVQ R9,DX
+ MOVQ count+24(FP),R9
+ CMPQ R13,$64
+ JA load
+ LEAQ -32(R13),CX
+ SHLXQ CX,DX,DX
+ TRY(16)
+ MOVQ $3,R8
+ CMPQ R10,$19
+ JA wideCheck
+ TRY(24)
+ MOVQ $4,R8
+wideCheck:
+ CMPQ R13,$96
+ JA load
+ ANDQ $-8,R11
+ ADDQ R13,R11
+ ADDQ R8,BX
+ CMPQ BX,R9
+ JB wide
+ JMP done
 group:
  LEAQ 4(BX),AX
  CMPQ AX,R9
@@ -77,21 +121,18 @@ group:
  SHLXQ R13,DX,DX
  TRY(0)
  TRY(8)
- MOVQ $2,R15
- CMPQ R10,$16
- JA check
  TRY(16)
- INCQ R15
+ MOVQ $3,R8
  CMPQ R10,$11
  JA check
  TRY(24)
- INCQ R15
+ MOVQ $4,R8
 check:
  CMPQ R13,$64
  JA load
  ANDQ $-8,R11
  ADDQ R13,R11
- ADDQ R15,BX
+ ADDQ R8,BX
  CMPQ BX,R9
  JB group
  JMP done
@@ -109,7 +150,7 @@ load:
  SUBQ CX,R13
  // A long first code cannot benefit from refilling the same span.
  LZCNTQ DX,AX
- LEAQ 1(AX)(R10*1),CX
+ LEAQ (AX)(R15*1),CX
  CMPQ CX,R13
  JA done
  UNPACK()
@@ -117,14 +158,21 @@ load:
  JE done
 code:
  LZCNTQ DX,AX
- LEAQ 1(AX)(R10*1),CX
+ LEAQ (AX)(R15*1),CX
  CMPQ CX,R13
- JA load
+ JA refill
  UNPACK()
  CMPQ BX,R9
  JE done
  CMPQ R13,R10
  JA code
+refill:
+ // An unusually long quotient should not disable grouped decoding
+ // for the rest of the partition.
+ CMPQ R10,$17
+ JAE wide
+ CMPQ R10,$4
+ JAE group
  JMP load
 done:
  MOVQ R11,used+48(FP)
