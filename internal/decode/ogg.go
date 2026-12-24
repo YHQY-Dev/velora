@@ -25,6 +25,7 @@ func OpenOgg(src io.Reader) (Decoder, error) {
 }
 
 type oggStream struct {
+	matroska bool
 	floating bool
 	src      io.Reader
 	link     *oggLink

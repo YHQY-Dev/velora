@@ -15,6 +15,7 @@ var unsupported = fault.Feature("velora: unsupported WebM audio feature")
 
 type span struct{ pos, end int64 }
 type Reader struct {
+	Matroska         bool
 	src              io.ReaderAt
 	segment, cluster span
 	track            uint64
@@ -100,9 +101,10 @@ func (r *Reader) number(s span) (uint64, error) {
 }
 
 type Track struct {
-	Codec, Language      string
-	Default, Supported   bool
-	SampleRate, Channels int
+	Codec, Language, Name string
+	Matroska              bool
+	Default, Supported    bool
+	SampleRate, Channels  int
 }
 
 func Open(src io.ReaderAt, size int64) (*Reader, error) { return OpenTrack(src, size, -1) }
@@ -136,7 +138,8 @@ func parse(src io.ReaderAt, size int64, index int, out *[]Track) (*Reader, error
 			if e != nil {
 				return nil, e
 			}
-			webm = string(p) == "webm"
+			r.Matroska = string(p) == "matroska"
+			webm = string(p) == "webm" || r.Matroska
 		}
 	}
 	if !webm {
@@ -241,6 +244,10 @@ func (r *Reader) entry(s span, index int, count *int, out *[]Track) error {
 			var value uint64
 			value, e = r.number(v)
 			track.Default = value != 0
+		case 0x536e:
+			var name []byte
+			name, e = r.read(v, 4096)
+			track.Name = string(name)
 		case 0x22b59c, 0x22b59d:
 			var data []byte
 			data, e = r.read(v, 256)
@@ -282,6 +289,7 @@ func (r *Reader) entry(s span, index int, count *int, out *[]Track) error {
 	if ietf != "" {
 		track.Language = ietf
 	}
+	track.Matroska = r.Matroska
 	track.Codec = codec
 	track.Supported = !encoded && (codec == "A_OPUS" || codec == "A_VORBIS")
 	if out != nil {
@@ -305,7 +313,7 @@ func (r *Reader) entry(s span, index int, count *int, out *[]Track) error {
 	r.Private = p
 	r.buf = nil
 	if codec == "A_VORBIS" {
-		if p[0] != 2 {
+		if len(p) == 0 || p[0] != 2 {
 			return invalid
 		}
 		p = p[1:]

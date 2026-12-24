@@ -95,6 +95,9 @@ func (d *oggStream) Info() StreamInfo {
 	k := ContainerOgg
 	if d.src == nil {
 		k = ContainerWebM
+		if d.matroska {
+			k = ContainerMatroska
+		}
 	}
 	s := info(c, k, d.Format(), -1)
 	if p, ok := d.link.Reader.(interface{ PreSkip() uint16 }); ok {

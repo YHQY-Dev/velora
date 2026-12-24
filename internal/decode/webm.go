@@ -17,11 +17,15 @@ func openWebM(src io.ReaderAt, size int64, index int) (Decoder, error) {
 		return nil, ErrUnknownFormat
 	}
 	s := io.NewSectionReader(src, 0, size)
-	link, e := webmLink(s, size, index)
+	r, e := webm.OpenTrack(s, size, index)
 	if e != nil {
 		return nil, e
 	}
-	d := &seekOgg{oggStream: &oggStream{link: link}, s: s, webmTrack: index}
+	link, e := decodeWebM(r, s, size, index)
+	if e != nil {
+		return nil, e
+	}
+	d := &seekOgg{oggStream: &oggStream{link: link, matroska: r.Matroska}, s: s, webmTrack: index}
 	d.startLink()
 	return d, nil
 }
@@ -30,6 +34,9 @@ func webmLink(src io.ReaderAt, size int64, index int) (*oggLink, error) {
 	if e != nil {
 		return nil, e
 	}
+	return decodeWebM(r, src, size, index)
+}
+func decodeWebM(r *webm.Reader, src io.ReaderAt, size int64, index int) (*oggLink, error) {
 	if r.Codec == "A_OPUS" {
 		p, e := packets.OpenWebMOpusTrack(src, size, index)
 		if e != nil {
