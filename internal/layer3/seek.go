@@ -4,6 +4,8 @@ import (
 	"io"
 	"math"
 	"sort"
+
+	"github.com/YHQY-Dev/velora/v2/internal/scan"
 )
 
 type point struct {
@@ -20,11 +22,15 @@ func (r *frameHeader) TotalFrames() int64 {
 }
 
 type seekIndex struct {
-	source io.ReadSeeker
-	offset int64
-	points []point
-	stride int64
-	limit  int
+	source   *scan.Cursor
+	buffered bool
+	offset   int64
+	origin   int64
+	blocks   [][]point
+	count    int
+	last     int64
+	stride   int64
+	limit    int
 }
 
 func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
@@ -32,7 +38,7 @@ func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
 	if base < 0 {
 		return
 	}
-	r.index = &seekIndex{source: src, offset: base, limit: 128, stride: 48 * 576 * int64(r.granules), points: []point{{offset: base}}}
+	r.index = &seekIndex{source: scan.New(src, src), offset: base, limit: 128, stride: 48 * 576 * int64(r.granules), origin: base}
 }
 func (r *Reader) ConfigureIndex(limit, scale int) {
 	if r.index != nil {
@@ -40,32 +46,53 @@ func (r *Reader) ConfigureIndex(limit, scale int) {
 		r.index.stride = r.index.stride * int64(scale) / 4
 	}
 }
+
+// Fifteen reservoir snapshots fit in an 8 KiB allocation. The origin
+// has no reservoir and is stored separately, but counts toward limit.
+const blockPoints = 15
+
+func (s *seekIndex) at(i int) *point { return &s.blocks[i/blockPoints][i%blockPoints] }
+
+func (s *seekIndex) add(r *Reader) {
+	if s.count == s.limit-1 {
+		// Keep logical checkpoints 2,4,...; reuse the vacated slots.
+		s.count /= 2
+		for i := 0; i < s.count; i++ {
+			*s.at(i) = *s.at(2*i + 1)
+		}
+		s.stride *= 2
+	}
+	if s.count == len(s.blocks)*blockPoints {
+		n := s.limit - 1 - s.count
+		if n > blockPoints {
+			n = blockPoints
+		}
+		if s.blocks == nil {
+			s.blocks = make([][]point, 0, (s.limit-2)/blockPoints+1)
+		}
+		s.blocks = append(s.blocks, make([]point, n))
+	}
+	p := s.at(s.count)
+	p.offset, p.position, p.saved = s.offset, r.position, r.saved
+	copy(p.reservoir[:], r.storage[:r.saved])
+	s.count++
+	s.last = r.position
+}
+
 func (r *Reader) record() {
 	s := r.index
-	if s.limit > 1 && r.position-s.points[len(s.points)-1].position >= s.stride {
-		// Preserve frame zero while thinning the reservoir history.
-		if len(s.points) == s.limit {
-			for i := 1; i < s.limit/2; i++ {
-				s.points[i] = s.points[2*i]
-			}
-			s.points = s.points[:s.limit/2]
-			s.stride *= 2
-		}
-		p := point{offset: s.offset, position: r.position, saved: r.saved}
-		copy(p.reservoir[:], r.storage[:r.saved])
-		// Grow in small slabs rather than doubling half-kilobyte entries.
-		if len(s.points) == cap(s.points) {
-			capacity := (len(s.points)/8 + 1) * 8
-			if capacity > s.limit {
-				capacity = s.limit
-			}
-			next := make([]point, len(s.points), capacity)
-			copy(next, s.points)
-			s.points = next
-		}
-		s.points = append(s.points, p)
+	if s.limit > 1 && r.position-s.last >= s.stride {
+		s.add(r)
 	}
 	s.offset += int64(r.size)
+	// The first frame consumed any detection prefix. Once a sustained
+	// read is established, batch header and payload reads through the
+	// same cursor used for long seeks. Offsets count coded bytes only.
+	if !s.buffered && (r.stop > 8*int64(r.Rate) || r.position >= 8*int64(r.Rate)) {
+		s.buffered = true
+		s.source.Enable()
+		r.src = s.source
+	}
 }
 
 // Reconstruct overlap-add and synthesis history by decoding two granules
@@ -75,28 +102,51 @@ func (r *Reader) SeekFrame(frame int64) error {
 		return ErrRange
 	}
 	target := frame + r.skip
-	s := r.index
-	i := sort.Search(len(s.points), func(i int) bool { return s.points[i].position > target-1152 }) - 1
-	if i < 0 {
-		i = 0
+	span := int64(576 * r.granules)
+	// The last synthesized frame is decoder-owned, even after a partial
+	// byte read. Re-slice it without rebuilding the two-granule preroll.
+	if start := r.position - span; r.bufferedFrame && r.err == nil && target >= start && target <= r.position {
+		end := r.position
+		if r.stop > 0 && end > r.stop {
+			end = r.stop
+		}
+		lo, hi := (target-start)*int64(r.Channels), (end-start)*int64(r.Channels)
+		if r.floats != nil {
+			r.pending = r.floats[lo:hi]
+		} else {
+			r.ready = r.pcm[2*lo : 2*hi]
+		}
+		return nil
 	}
-	p := s.points[i]
-	if _, err := s.source.Seek(p.offset, io.SeekStart); err != nil {
+	r.bufferedFrame = false
+	s := r.index
+	i := sort.Search(s.count, func(i int) bool { return s.at(i).position > target-1152 }) - 1
+	offset, position, saved := s.origin, int64(0), 0
+	if i >= 0 {
+		p := s.at(i)
+		offset, position, saved = p.offset, p.position, p.saved
+	}
+	if _, err := s.source.Seek(offset, io.SeekStart); err != nil {
 		return err
 	}
+	if target-position >= 8*int64(r.Rate) {
+		s.buffered = true
+		s.source.Enable()
+	}
 	r.src = s.source
-	s.offset = p.offset
-	r.position = p.position
-	r.saved = p.saved
-	copy(r.storage[:], p.reservoir[:p.saved])
-	r.filters = [2]filter{}
+	s.offset, r.position, r.saved = offset, position, saved
+	if saved > 0 {
+		copy(r.storage[:], s.at(i).reservoir[:saved])
+	}
+	for c := range r.filters {
+		r.filters[c] = filter{}
+	}
 	r.size = 0
 	r.ready = nil
 	r.pending = nil
 	r.err = nil
 	// Main data history is just the last 511 bytes, independent of the
 	// Huffman and synthesis stages. Keep two granules of real preroll.
-	span := int64(576 * r.granules)
 	for target-r.position >= 1152+span {
 		if err := r.load(false); err != nil {
 			r.err = err
@@ -125,7 +175,7 @@ func (r *Reader) SeekFrame(frame int64) error {
 		end = r.stop
 	}
 	keep := int(end-target) * r.Channels
-	if r.floats != nil {
+	if r.floating {
 		r.pending = r.pending[len(r.pending)-keep:]
 	} else {
 		r.ready = r.ready[len(r.ready)-2*keep:]

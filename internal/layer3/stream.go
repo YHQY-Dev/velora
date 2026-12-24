@@ -12,16 +12,18 @@ var ErrRange = errors.New("velora: MP3 sample frame out of range")
 
 type Reader struct {
 	frameHeader
-	filters  [2]filter
-	storage  [511 + 1441]byte
-	saved    int
-	pcm      [4608]byte
-	ready    []byte
-	floats   *[2304]float32
-	pending  []float32
-	err      error
-	position int64
-	index    *seekIndex
+	filters       []filter
+	storage       [511 + 1441]byte
+	saved         int
+	pcm           []byte
+	ready         []byte
+	floats        []float32
+	floating      bool
+	pending       []float32
+	err           error
+	position      int64
+	bufferedFrame bool
+	index         *seekIndex
 }
 
 // Keep the first-frame parser independent of synthesis state.
@@ -41,14 +43,21 @@ func Open(src io.Reader) (*Reader, error) {
 }
 
 // EnableFloat selects native samples before the first audio frame.
-func (r *Reader) EnableFloat() { r.floats = new([2304]float32) }
+func (r *Reader) EnableFloat() { r.floating = true }
 func OpenFloat(src io.Reader) (*Reader, error) {
-	state := new(struct {
-		Reader
-		samples [2304]float32
-	})
-	state.floats = &state.samples
-	return state.start(src)
+	return (&Reader{floating: true}).start(src)
+}
+
+// Delay the channel histories and output until the first synthesized frame.
+// load rejects changes of channel count or rate for subsequent frames.
+func (r *Reader) initSynthesis() {
+	r.filters = make([]filter, r.Channels)
+	n := r.granules * 576 * r.Channels
+	if r.floating {
+		r.floats = make([]float32, n)
+	} else {
+		r.pcm = make([]byte, 2*n)
+	}
 }
 func (r *Reader) start(src io.Reader) (*Reader, error) {
 	r.src = src
@@ -250,6 +259,7 @@ func (r *Reader) next() error {
 		r.ready = r.pcm[lo*stride*2 : hi*stride*2]
 	}
 	r.position += n
+	r.bufferedFrame = true
 	r.size = 0
 	return nil
 }
@@ -282,6 +292,9 @@ func (r *Reader) frame() error {
 	}
 	if b.bad {
 		return ErrInvalid
+	}
+	if r.filters == nil {
+		r.initSynthesis()
 	}
 	// Capture the reservoir before appending this frame's main data.
 	if r.index != nil {
