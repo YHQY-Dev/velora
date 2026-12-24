@@ -15,8 +15,10 @@ type speech struct {
 	weight  [2]float64
 	midOnly bool
 	rate    int
-	history [2][32]float64
-	allpass [2][2][3]float64
+	history [2][32]int16
+	allpass [2][2][3]int64
+	stereo  bool
+	side    int64
 }
 
 func clip(x float64) float64 { return math.Min(32767, math.Max(-32768, x)) }
@@ -132,10 +134,10 @@ func (v *voice) frame(r *Range, rate, n int, active, independent, scale bool, ou
 		return out[i-320]
 	}
 	var a [16]float64
-	start := 320
 	for sub := 0; sub < n; sub++ {
 		j := 320 + sub*rate*5
-		if sub == 0 || sub == 2 && mix < 4 {
+		rewhiten := sub == 0 || sub == 2 && mix < 4
+		if rewhiten {
 			f := lsf
 			if sub == 0 && mix < 4 {
 				for i, x := range v.lsf {
@@ -143,10 +145,6 @@ func (v *voice) frame(r *Range, rate, n int, active, independent, scale bool, ou
 				}
 			}
 			a = f.predictor(d)
-			start = j
-			if sub == 2 {
-				p.scale = 1
-			}
 		}
 		gain := int64(g[sub] * 65536)
 		if v.lastGain != 0 && v.lastGain != gain {
@@ -154,17 +152,22 @@ func (v *voice) frame(r *Range, rate, n int, active, independent, scale bool, ou
 			for i := j - 304 - d; i < j-304; i++ {
 				signal[i] = signal[i] * adj >> 16
 			}
-			for i := start; i < j; i++ {
-				residual[i] = residual[i] * adj >> 16
+			// Between rewhitening points, scale the complete pitch history,
+			// including residuals from the previous frame. Rounding a fresh
+			// LPC analysis here changes the samples fed back into the LTP.
+			if voiced && !rewhiten {
+				for i := j - p.lag[sub] - 2; i < j; i++ {
+					residual[i] = residual[i] * adj >> 16
+				}
 			}
 		}
 		v.lastGain = gain
-		if voiced {
+		if voiced && rewhiten {
 			inv := inverseGain(gain)
 			if sub == 0 {
 				inv = (inv * int64(p.scale*16384) >> 16) << 2
 			}
-			for i := j - p.lag[sub] - 2; i < start; i++ {
+			for i := j - p.lag[sub] - 2; i < j; i++ {
 				x := pcm(i)
 				for k, c := range a[:d] {
 					x -= c * pcm(i-1-k)
@@ -212,6 +215,12 @@ func (s *speech) decode(r *Range, rate, ch, samples int, out *[2][2880]float64) 
 	if s.rate != rate {
 		*s = speech{rate: rate}
 	}
+	if ch == 2 && !s.stereo {
+		s.history[1], s.allpass[1] = s.history[0], s.allpass[0]
+		s.side = 0
+		s.weight = [2]float64{}
+	}
+	s.stereo = ch == 2
 	frames := max(1, samples/960)
 	sub := samples / frames / 240
 	size := rate * 5 * sub
@@ -256,7 +265,7 @@ func (s *speech) decode(r *Range, rate, ch, samples int, out *[2][2880]float64) 
 			w = r.weights()
 			only = !vad[1][j] && r.icdf(stereoOnlyCodeMidIcdf) != 0
 		}
-		m0, m1, y := clip(s.v[0].past[318]), clip(s.v[0].past[319]), clip(s.v[1].past[319])
+		m0, m1 := int64(s.v[0].past[318]), int64(s.v[0].past[319])
 		s.v[0].frame(r, rate, sub, vad[0][j], j == 0, j == 0, tmp[0][:size])
 		if !only {
 			if s.midOnly {
@@ -266,16 +275,26 @@ func (s *speech) decode(r *Range, rate, ch, samples int, out *[2][2880]float64) 
 		} else {
 			tmp[1] = [320]float64{}
 		}
+		// Interpolate the Q13 predictors over 8 ms. Side history is
+		// independent of the side decoder, which can be suspended.
+		a, b := int64(s.weight[0]*8192), int64(s.weight[1]*8192)
+		span := rate * 8
+		den := int64(65536 / span)
+		da := ((int64(w[0]*8192)-a)*den + 32768) >> 16
+		db := ((int64(w[1]*8192)-b)*den + 32768) >> 16
 		for i, x := range tmp[0][:size] {
-			u := math.Min(1, float64(i)/float64(rate*8))
-			a := s.weight[0]*(1-u) + w[0]*u
-			b := s.weight[1]*(1-u) + w[1]*u
-			side := y + b*m1 + a*(m0+2*m1+x)*.25
-			if ch == 1 {
-				side = 0
+			if i < span {
+				a += da
+				b += db
+			} else {
+				a, b = int64(w[0]*8192), int64(w[1]*8192)
 			}
-			m0, m1, y = m1, x, tmp[1][i]
-			tmp[0][i], tmp[1][i] = clip(m0+side), clip(m0-side)
+			side := int64(0)
+			if ch == 2 {
+				side = s.side + (((m0+2*m1+int64(x))*a>>7)+(m1*b>>5)+128)>>8
+			}
+			m0, m1, s.side = m1, int64(x), int64(tmp[1][i])
+			tmp[0][i], tmp[1][i] = clip(float64(m0+side)), clip(float64(m0-side))
 		}
 		s.midOnly, s.weight = only, w
 		for c := 0; c < ch; c++ {
