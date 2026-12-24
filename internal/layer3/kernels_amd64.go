@@ -107,12 +107,19 @@ func dct16(a, b *[9]float64, y *[19]float64) {
 // accumulators then produces consecutive outputs within each AVX lane.
 var columns [2][16][16]float64
 
+// The 16-point even transform has another mirror symmetry. Separate
+// even and odd output indices for a second butterfly in the dense path.
+var butterfly [8][16]float64
+
 func prepareMatrix() {
 	for i := range even {
 		for j := range even[i] {
 			k := j&^3 | (j&1)<<1 | (j&2)>>1
 			columns[0][i][j] = even[i][k]
 			columns[1][i][j] = odd[i][k]
+			if i < 8 {
+				butterfly[i][j] = even[i][j/8*8+j%4*2+j/4%2]
+			}
 		}
 	}
 }

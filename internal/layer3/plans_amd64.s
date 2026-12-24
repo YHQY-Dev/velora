@@ -33,11 +33,11 @@ short:
  MOVBLZX BL,AX
  SHLXQ BX,DX,DX
  ADDQ AX,CX
- SHRQ $8,BX
- MOVBLZX BL,AX
- SHRQ $8,BX
- MOVWLZX BX,R12
- SHRQ $16,BX
+ // Extract the line count and both byte offsets independently.
+ MOVBLZX BH,AX
+ MOVL BX,R12
+ SHRL $16,R12
+ SHRQ $32,BX
  MOVWLZX BX,BX
  LEAQ ·pairValues(SB),R13
  MOVOU (R13)(R12*1),X0
