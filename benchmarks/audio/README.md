@@ -8,7 +8,7 @@ BENCH_CLI=1 go test -v -cpu=1 -bench=Audio -benchtime=100ms -count=3
 AUDIO_SOURCE=/path/to/song.flac BENCH_CLI=1 go test -v -cpu=1 -bench=Audio -benchtime=100ms -count=3
 ```
 
-`AUDIO_SOURCE` selects the 30–60 s interval of an external recording. Otherwise `audio_test.go` generates a stereo sine/chirp. Both runs encode in memory outside the timers. Stereo at 44.1 kHz except 48 kHz Opus; WAVE and FLAC are 16-bit (FLAC block size fixed at 1024 samples to keep workspace budgets comparable across FFmpeg versions), Vorbis q5, MP3 without Xing, AAC-LC ADTS and Opus at 192 kb/s. No music is distributed. The published music run uses the 50,893,686-byte FLAC from [the paired tests](../../docs/performance.md).
+`AUDIO_SOURCE` selects the 30–60 s interval of an external recording. Otherwise `audio_test.go` generates a stereo sine/chirp. Both runs encode in memory outside the timers. Stereo at 44.1 kHz except 48 kHz Opus; WAVE and FLAC are 16-bit (FLAC block size fixed at 1024 samples to keep workspace budgets comparable across FFmpeg versions), Vorbis q5, MP3 without Xing, AAC-LC ADTS and Opus at 192 kb/s. No music is distributed. The published music run uses the 50,893,686-byte FLAC from [the paired tests](../../docs/reference/performance.md).
 
 ## Resource reports
 
@@ -23,7 +23,7 @@ PACE=10 METRICS=/tmp/velora/rt go test -count=1 -timeout=20m -run '^TestMetrics$
 - `cold_full` includes lazy initialization. `open`, `first_read`, `remaining` and `full` are warm process-wide MemStats deltas. `100seeks` totals a separate untimed pass of 100 indexed seeks with a one-frame read. For stable allocation comparisons use repeated `-benchmem` runs. `pipe_live_bytes` and `indexed_live_bytes` estimate the post-GC heap change per decoder across four retained instances sharing one input; small and even negative deltas can reflect runtime noise.
 - `peak_process_bytes` is the worker high-water mark through the throughput batch (RSS or Windows peak working set), not heap or per-instance memory. `cpu_ms` is total process user + kernel time divided by the number of decodes in a ≥350 ms batch. Windows CPU accounting is coarse. `workers{1,2,4}` measures aggregate PCM MiB/s across independent instances. CPU time and wall time are different quantities.
 - `first` times open through first nonempty read. `seek` uses a deterministic permutation of 100 positions after indexing. `read{5,10,20,50}` measures unpaced buffer fills, rounded up to whole frames. Percentiles are nearest rank; P100 is maximum. `PACE=5|10|20|50|all` additionally sleeps to absolute frame deadlines and reports missed fills, GC and percent of one logical core. `all` takes about 12 minutes. `LONG_PLAY=1` checks 30 replays and post-GC heap drift.
-- `peak_error` and SNR compare with FFmpeg. No finite SNR is reported for a perfect match. For Opus the main reference requests float output before S16 saturation; `native_s16` retains the earlier integer-path comparison. [Why the distinction matters](../../docs/performance.md#why-opus-reference-output-matters).
+- `peak_error` and SNR compare with FFmpeg. No finite SNR is reported for a perfect match. For Opus the main reference requests float output before S16 saturation; `native_s16` retains the earlier integer-path comparison. [Why the distinction matters](../../docs/reference/performance.md#why-opus-reference-output-matters).
 - CI records default and purego reports on Linux amd64/arm64 and enforces synthetic allocation budgets and PCM checks. The existing paired benchmarks gate speed and allocation changes; scheduler-sensitive latency and process metrics are diagnostic. Peer and CLI timings remain separate because output types and process boundaries differ.
 
 ## P23 synthetic comparison
@@ -43,7 +43,7 @@ FLAC uses `BenchmarkDecode` from the FLAC module (direct open, 1024-sample block
 
 ## Windows/amd64, Core i5-14600K, Go 1.27.0, FFmpeg 9.0.2
 
-Medians of three runs. `Full` includes detection, open and reading to EOF on a non-seekable memory reader with reusable output space. `First` includes open and the first nonempty read (not a fixed number of samples). `Seek50` uses an already decoded seekable input, repeatedly seeks to the midpoint and reads one stereo frame, checked against linear PCM. This is not cold random access. These P13 results predate the [bounded AAC and Ogg checkpoints](../../docs/performance.md); that version replayed from the beginning. Allocations are cumulative Go heap allocations, not peak memory.
+Medians of three runs. `Full` includes detection, open and reading to EOF on a non-seekable memory reader with reusable output space. `First` includes open and the first nonempty read (not a fixed number of samples). `Seek50` uses an already decoded seekable input, repeatedly seeks to the midpoint and reads one stereo frame, checked against linear PCM. This is not cold random access. These P13 results predate the [bounded AAC and Ogg checkpoints](../../docs/reference/performance.md); that version replayed from the beginning. Allocations are cumulative Go heap allocations, not peak memory.
 
 | Format | Full ms synth / music | First µs synth / music | Seek50 ms synth / music | Synthetic B/op | allocs/op |
 |---|---:|---:|---:|---:|---:|
@@ -65,7 +65,7 @@ Medians of three runs. `Full` includes detection, open and reading to EOF on a n
 
 Velora returns S16. The first three peers return float32. Pion returns S16 with Velora's packet reader; the harness validates packet sizes and the final granule but does not copy out trimmed samples. Peer output lengths are checked, **not** waveform equivalence. No uniform peer seek API was assumed. AAC takes about 1.9× the time of gen2brain/aac here. Do not compare CLI wall time to library CPU performance: `BENCH_CLI` includes spawning FFmpeg, stdin transport, decoding to S16 and a null muxer. The Opus CLI explicitly selects libopus. See [synthetic](results/synth.txt) and [music](results/real.txt) logs for all runs, including the CLI.
 
-`TestPCM` compares Velora to FFmpeg, using libopus for Opus. Both sources matched sample counts. WAVE and FLAC were byte-exact; MP3, Vorbis and AAC differed by at most one S16 unit. Opus measured **95.71 dB** synthetic and **32.34 dB** music SNR, with peaks of 1 and **6,563** units respectively. After correcting CELT block ordering and side-channel noise fill, the same music case reached **84.10 dB**, peak **15**. Other excerpts still differ; see the [P14–P16 results](../../docs/performance.md). The smoke-test threshold is not a conformance guarantee.
+`TestPCM` compares Velora to FFmpeg, using libopus for Opus. Both sources matched sample counts. WAVE and FLAC were byte-exact; MP3, Vorbis and AAC differed by at most one S16 unit. Opus measured **95.71 dB** synthetic and **32.34 dB** music SNR, with peaks of 1 and **6,563** units respectively. After correcting CELT block ordering and side-channel noise fill, the same music case reached **84.10 dB**, peak **15**. Other excerpts still differ; see the [P14–P16 results](../../docs/reference/performance.md). The smoke-test threshold is not a conformance guarantee.
 
 ### Separate format-specific runs
 

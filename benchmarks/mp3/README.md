@@ -1,6 +1,6 @@
 # MP3 decoding benchmarks
 
-See [P10 measurements](../../docs/performance.md) for the current amd64 S16 decoder against Velora `3aa5b4b` and the optimized go-mp3 fork, including 11 music excerpts. The following earlier comparison includes F32 and other Go decoders.
+See [P10 measurements](../../docs/reference/performance.md) for the current amd64 S16 decoder against Velora `3aa5b4b` and the optimized go-mp3 fork, including 11 music excerpts. The following earlier comparison includes F32 and other Go decoders.
 
 ## Historical comparison: `699dec7` vs `8b11b3d`
 
