@@ -2,7 +2,7 @@
 
 ## Ownership and output
 
-`Open` and `OpenFloat32` start at the current input position and never close the input. Give each live decoder an independent cursor. Serialize calls on a single decoder. M4A, WebM and DSF/DSDIFF detection need a seekable `io.ReaderAt` even with `SeekDisabled`, because demuxing requires random access. Format-specific constructors bypass signature detection. `Open` now accepts variadic options; when passing it to a function expecting a single-argument function, use a closure.
+`Open` and `OpenFloat32` start at the current input position and never close the input. Give each live decoder an independent cursor. Serialize calls on a single decoder. M4A, WebM, Matroska, ASF and DSF/DSDIFF detection need a seekable `io.ReaderAt` even with `SeekDisabled`, because demuxing requires random access. Format-specific constructors bypass signature detection. `Open` now accepts variadic options; when passing it to a function expecting a single-argument function, use a closure.
 
 | Operation | Unit | Notes |
 |---|---|---|
@@ -17,13 +17,15 @@ Always process the returned prefix before handling an error. Either output may e
 
 `Layout` is a WAVE speaker mask in ascending bit order. `Layout.Valid(Channels)` checks the count and known positions. `Layout.String()` returns ordered names such as `FL FR FC LFE SL SR`, or an empty string for unknown order. Do not infer a surround layout from channel count alone.
 
-WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. For IEEE float WAVE and WavPack, `OpenFloat32` bypasses integer conversion. Use `OpenWavPackCorrectedFloat32(wv, wvc)` for paired hybrid inputs. `Open` rounds to nearest even, saturates to S32 and maps NaN to zero. FLAC depths 4–32 are left-aligned in the next whole byte width. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. MP3, AAC, Opus and Vorbis convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
+WAVE, FLAC, AIFF, ALAC, WavPack and APE convert integer values directly to float32. For IEEE float WAVE and WavPack, `OpenFloat32` bypasses integer conversion. Use `OpenWavPackCorrectedFloat32(wv, wvc)` for paired hybrid inputs. `Open` rounds to nearest even, saturates to S32 and maps NaN to zero. FLAC depths 4–32 are left-aligned in the next whole byte width. The 8-bit bias is removed before normalization. Float32 cannot distinguish all 32-bit integers. MP3, AAC, Opus, Vorbis, AC-3, E-AC-3 and WMA convert transform output before S16 packing; output peaks can exceed unity. The MP3-specific constructors additionally expose encoder metadata.
 
 ## Probe and select
 
-`Probe(src, size)` uses `io.ReaderAt` from byte zero without changing the cursor. It limits header reads to 8 MiB. M4A and WebM enumeration skips sample tables and media payloads. Some single-track formats reuse decoder initialization. `Supported` describes header-level support, not payload integrity. A missing numeric field is zero. For implicit HE-AAC the output clock may only be known after `Open`.
+`Probe(src, size)` uses `io.ReaderAt` from byte zero without changing the cursor. It limits header reads to 8 MiB. M4A, WebM and Matroska enumeration skips sample tables and media payloads. Some single-track formats reuse decoder initialization. `Supported` describes header-level support, not payload integrity. `FramesKnown` distinguishes a known length from `TotalFrames == -1`. `Duration` is a `time.Duration`; M4A uses the media clock before edits. Missing durations and bitrates are zero. Do not infer a frame count from a rounded duration. ADTS reports the core configuration; implicit HE-AAC may change both clock and channel count at `Open`.
 
-Use `WithTrack(track.Index)` with `Open` or `OpenFloat32`. Audio indices are zero-based in container order, including unsupported entries. M4A opens the first audio track by default; WebM opens the first supported one. WebM `Default` and M4A `Enabled` are different flags. `M4ATrackCount` counts audio tracks only; `OpenM4ATrack` opens one by index.
+`ProbeStream(src)` returns `(info, replay, err)`. Even after an error, read from `replay` rather than `src` to recover the consumed prefix. It retains up to 8 MiB of input and does not add random access or close the source. For M4A, WebM, Matroska, ASF and DSD, supply a complete random-access source to `Probe` instead. Keep the original handle for closing.
+
+Use `WithTrack(track.Index)` with `Open` or `OpenFloat32`. Audio indices are zero-based in container order, including unsupported entries. M4A opens the first audio track by default; WebM and Matroska open the first supported one. ASF exposes only the first recognized WMA 1/2 stream. WebM/Matroska `Default` and M4A `Enabled` are different flags. `M4ATrackCount` counts audio tracks only; `OpenM4ATrack` opens one by index.
 
 ## Compressed packets
 
@@ -54,6 +56,8 @@ Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC-LC 64, single-stream Opus 18
 Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported` a recognized but unsupported feature, `ErrCorrupt` invalid encoded structure, `ErrTruncated` an unexpected end (`io.ErrUnexpectedEOF`). Format-specific sentinels remain available. `io.EOF` is the normal end. `ErrFrameRange` and `ErrNotSeekable` are distinct. Underlying I/O failures need not belong to a codec category.
 
 `metadata.Read(io.ReadSeeker)` reads from byte zero and attempts to restore the cursor even after failure. Call it separately, not concurrently with decoding. A supported but untagged file returns empty tags. The parser handles common ID3v1/v2.2–2.4 frames, FLAC pictures and comments, the first Ogg link's Vorbis/Opus/FLAC comments, trailing APEv2 text and front/back covers, RIFF/RF64 INFO, AIFF text and embedded ID3, and iTunes-style MP4 `ilst` fields. It does not decrypt or decompress ID3 frames or fetch external artwork. The first nonempty field wins; front artwork takes priority. Cover bytes are encoded data and untrusted. ReplayGain fields are strings, not an instruction to change playback volume. Parsing uses a 32 MiB input budget plus structural limits, not a decoded-image memory guarantee.
+
+`metadata.ReadWithOptions(src, metadata.Options{AllPictures: true})` also collects supported embedded pictures in `Tags.Pictures`. `Cover` shares its bytes with the preferred entry. `SkipPictures` and `AllPictures` are mutually exclusive. `SkipPictures`, `SkipLyrics` and `SkipChapters` suppress the respective fields; inline data may still be read as part of a containing tag. `Tags.CueSheet` holds raw `CUESHEET` text, not a binary FLAC cue block.
 
 ## CUE, lyrics and chapters
 

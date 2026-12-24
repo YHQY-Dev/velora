@@ -6,6 +6,8 @@ Run the codec matrix from the repository root with FFmpeg on `PATH`:
 FFMPEG=ffmpeg CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkCodecMatrix$' -benchmem ./tests
 ```
 
+The matrix reports `Probe` input bytes and logical `ReadAt` calls, plus `First`, `Decode`, `ColdSeek` and `WarmSeek`. Use `-cpu=1` for comparable runs. CI checks the `B/op` ceilings in [matrix.awk](matrix.awk) for eight common inputs; these are allocation budgets, not RSS or latency guarantees. [v2.1.0 candidate measurements](../docs/release/v2.1.0.md) include the test conditions and caveats.
+
 For focused comparisons see [audio](audio/README.md), [MP3](mp3/README.md) and [FLAC](flac/README.md). The [v2.0.0 report](../docs/release/v2.0.0.md#性能验证) compares AMD64 and ARM64 against v1.4.0.
 
 ## Historical measurements

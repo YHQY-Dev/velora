@@ -4,7 +4,7 @@
 
 Velora 是纯 Go 音频解码库，将文件或流解码为交错整数或 float32 PCM。需要 Go 1.20+，不依赖 CGO、音频设备或外部解码器。
 
-支持 WAV、FLAC、MP3、AAC、ALAC、Vorbis、Opus、WavPack 等格式。具体编码配置和限制见[格式参考](docs/formats.md)。
+支持 WAV、FLAC、MP3、AAC、ALAC、Vorbis、Opus、WavPack 等格式。开发版还支持部分 AC-3、E-AC-3、ASF/WMA 和 Matroska 音频。具体编码配置和限制见[格式参考](docs/formats.md)。
 
 ## 快速使用
 

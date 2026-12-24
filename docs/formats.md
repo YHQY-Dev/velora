@@ -12,7 +12,9 @@ Support depends on the encoded profile, not the file extension. See [track selec
 | M4A | Nonfragmented, unencrypted AAC or ALAC; one normal-speed edit. |
 | ADTS | AAC-LC or HE-AAC. LC: 1–6 or 8 channels; HE: mono/stereo core. |
 | Ogg | Vorbis, Opus or FLAC. Chained links require compatible PCM formats. |
-| WebM | Opus or Vorbis, tracks before clusters. No encrypted content or timestamp reconstruction. |
+| WebM, Matroska | Opus or Vorbis, tracks before clusters. No encrypted content or timestamp reconstruction. |
+| ASF | Experimental WMA 1/2, mono or stereo at 8–48 kHz. No DRM, multi-span audio spread, WMA Pro, Voice or Lossless. |
+| AC-3, E-AC-3 | Experimental raw syncframes with CRC verification. Single independent program, not dependent extensions, Atmos rendering or audio inside MPEG-TS. |
 | WavPack | Lossless, hybrid base and paired correction streams. Use `OpenWavPackCorrected` for a sidecar. |
 | APE, TTA | Supported Monkey's Audio profiles and unencrypted integer TTA1. |
 | TAK, Musepack | TAK codec 2 mono/stereo; Musepack SV8 with declared length. |
@@ -21,7 +23,8 @@ Support depends on the encoded profile, not the file extension. See [track selec
 ## Container limits
 
 - **Ogg** supports sequential input and consecutive links with matching sample rate and channel count. Reassembled packets are limited to 16 MiB. Vorbis retains Vorbis channel order (up to eight channels) and assumes an initial PCM position of zero. Opus mapping families 0 and 1 produce 48 kHz PCM in WAVE order with pre-skip, gain and final trimming applied. No packet loss concealment.
-- **WebM** reads blocks in file order and handles unlaced, fixed, Xiph and EBML lacing. Positive `DiscardPadding` applies to the last packet in the block. Unknown-sized clusters, content encodings and timeline discontinuities are unsupported.
+- **ASF and raw Dolby** seek by forward decoding or restarting from the stream origin. No bounded-latency guarantee; a late cold seek may decode the whole prefix. A file's decoded length need not be known at open. Dithered coefficients may differ from another decoder.
+- **WebM and Matroska** read blocks in file order and handles unlaced, fixed, Xiph and EBML lacing. Positive `DiscardPadding` applies to the last packet in the block. Unknown-sized clusters, content encodings and timeline discontinuities are unsupported.
 - **M4A** accepts up to 256 audio tracks. A single normal-speed edit selects the playable interval; without one, all coded samples are emitted. ALAC supports blocks of up to 65,536 samples and a shorter final block.
 - **AAC** uses 1024-sample core blocks. Channel configuration zero requires a supported standard program configuration in the decoder configuration or first ADTS unit. HE-AAC supports explicit same-rate SBR in M4A and double-rate SBR signalled in the first unit. ADTS retains encoder delay and padding.
 

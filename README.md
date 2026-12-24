@@ -4,7 +4,7 @@
 
 Velora decodes audio files and streams to interleaved integer or float32 PCM in pure Go. It requires Go 1.20+ and no CGO, audio device or external decoder.
 
-Inputs include WAV, FLAC, MP3, AAC, ALAC, Vorbis, Opus and WavPack. See [formats and limits](docs/formats.md) for supported profiles.
+Inputs include WAV, FLAC, MP3, AAC, ALAC, Vorbis, Opus and WavPack. The development branch also reads selected AC-3, E-AC-3, ASF/WMA and Matroska streams. See [formats and limits](docs/formats.md) for supported profiles.
 
 ## Quick start
 
