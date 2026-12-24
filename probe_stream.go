@@ -45,12 +45,38 @@ func ProbeStream(src io.Reader) (MediaInfo, io.Reader, error) {
 	if err == io.EOF {
 		err = io.ErrUnexpectedEOF
 	}
-	return m, io.MultiReader(bytes.NewReader(p.buf), src), err
+	replay := bytes.NewReader(p.buf)
+	p.buf = nil
+	return m, io.MultiReader(replay, &p), err
 }
 
 type prefixReader struct {
-	src io.Reader
-	buf []byte
+	src     io.Reader
+	buf     []byte
+	pending error
+}
+
+// Split a final (n, err) so ReadFull cannot hide an input failure at an
+// exact header boundary. Replay delivers the same failure after the prefix.
+func (p *prefixReader) Read(dst []byte) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	if p.pending != nil {
+		return 0, p.pending
+	}
+	for i := 0; i < 100; i++ {
+		n, err := p.src.Read(dst)
+		if n != 0 || err != nil {
+			p.pending = err
+			if n != 0 {
+				return n, nil
+			}
+			return 0, err
+		}
+	}
+	p.pending = io.ErrNoProgress
+	return 0, p.pending
 }
 
 func (p *prefixReader) ReadAt(dst []byte, off int64) (int, error) {
@@ -62,7 +88,7 @@ func (p *prefixReader) ReadAt(dst []byte, off int64) (int, error) {
 	if end > len(p.buf) {
 		start := len(p.buf)
 		p.buf = append(p.buf, make([]byte, end-start)...)
-		n, e := io.ReadFull(p.src, p.buf[start:])
+		n, e := io.ReadFull(p, p.buf[start:])
 		p.buf = p.buf[:start+n]
 		err = e
 	}
