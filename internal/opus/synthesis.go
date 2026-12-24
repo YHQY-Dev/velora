@@ -36,7 +36,17 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 	var in [120]float64
 	var work [1920]float64
 	var data [1984]float64
-	copy(data[:], s.past[c][:])
+	plain := s.current.gain == 0 && s.prev.gain == 0 && l.filter.gain == 0
+	// With no pitch taps, synthesize straight into the surviving history.
+	// A recursive filter instead needs the entire old delay line.
+	dstFrame := data[1024 : 1024+len(x)]
+	past := s.past[c][:]
+	if plain {
+		copy(past, past[len(x):])
+		dstFrame = past[len(past)-len(x):]
+	} else {
+		copy(data[:1024], past)
+	}
 	for j := 0; j < blocks; j++ {
 		bins := x
 		if blocks > 1 {
@@ -47,20 +57,19 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 		}
 		s.plans[lm].Inverse(bins, work[:n*2])
 		z := work[(n-120)/2:]
-		dst := data[1024+j*n : 1024+(j+1)*n]
+		dst := dstFrame[j*n : (j+1)*n]
 		mdct.OverlapTail(z, z[n:], s.overlap[c][:], window[:], window[:], dst[:120], 1)
 		copy(dst[120:], z[120:n])
 	}
 	memory := s.memory[c]
 	// A disabled pitch filter needs neither delay-line lookups nor
-	// crossfade evaluation. The delay history is still updated below.
-	plain := s.current.gain == 0 && s.prev.gain == 0 && l.filter.gain == 0
+	// crossfade evaluation.
 	if plain && y == nil {
-		for _, v := range data[1024 : 1024+len(x)] {
+		for _, v := range dstFrame {
 			memory = v + .850006103515625*memory
 		}
 	} else if plain {
-		for j, v := range data[1024 : 1024+len(y)] {
+		for j, v := range dstFrame[:len(y)] {
 			memory = v + .850006103515625*memory
 			y[j] += memory
 		}
@@ -109,7 +118,9 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 		}
 	}
 	s.memory[c] = memory
-	copy(s.past[c][:], data[len(x):])
+	if !plain {
+		copy(past, data[len(x):])
+	}
 }
 
 // RFC 6716 §4.3.5: inject low-level noise only into empty short

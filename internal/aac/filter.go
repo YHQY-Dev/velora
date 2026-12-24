@@ -61,7 +61,6 @@ type Filter struct {
 type synthesis struct {
 	large, small *mdct.Plan
 	wave         [2048]float64
-	block        [256]float64
 }
 
 func (s *synthesis) init() {
@@ -77,17 +76,25 @@ func (f *Filter) Render(spectrum *[1024]float64, seq Sequence, shape int, out *[
 	}
 	w := &f.wave
 	if seq == EightShort {
-		*w = [2048]float64{}
+		// Eight short windows start at sample 448. Reuse their silent
+		// prefix for the inverse, then restore silence before overlap-add.
+		block := w[:256]
+		for j := 256; j < len(w); j++ {
+			w[j] = 0
+		}
 		left := short.rise[f.prev]
 		right := short.rise[shape]
 		for k := 0; k < 8; k++ {
 			at := 448 + 128*k
-			f.small.Inverse(spectrum[k*128:k*128+128], f.block[:])
+			f.small.Inverse(spectrum[k*128:k*128+128], block)
 			for j := 0; j < 128; j++ {
-				w[at+j] += f.block[j] * left[j] / 128
-				w[at+255-j] += f.block[255-j] * right[j] / 128
+				w[at+j] += block[j] * left[j] / 128
+				w[at+255-j] += block[255-j] * right[j] / 128
 			}
 			left = right
+		}
+		for j := range block {
+			block[j] = 0
 		}
 	} else {
 		f.large.Inverse(spectrum[:], w[:])

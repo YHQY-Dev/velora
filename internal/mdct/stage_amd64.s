@@ -10,6 +10,10 @@ TEXT ·stage(SB),NOSPLIT,$0-32
  MOVQ m+24(FP), DX
  SHLQ $4, DX
  ADDQ AX, DX
+ // Four butterflies dominate small transforms. Hoist both complex
+ // root pairs out of the group loop and issue the multiplies together.
+ CMPQ CX, $64
+ JE four
 group:
  LEAQ (AX)(CX*1), BX
  XORQ DI, DI
@@ -33,5 +37,38 @@ pair:
  LEAQ (BX)(CX*1), AX
  CMPQ AX, DX
  JB group
+ VZEROUPPER
+ RET
+four:
+ VMOVUPD (SI), Y8
+ VMOVUPD 32(SI), Y9
+ VPERMILPD $5, Y8, Y10
+ VPERMILPD $5, Y9, Y11
+fourloop:
+ VMOVUPD 64(AX), Y0
+ VMOVUPD 96(AX), Y1
+ VMOVDDUP Y0, Y2
+ VMOVDDUP Y1, Y3
+ VPERMILPD $15, Y0, Y4
+ VPERMILPD $15, Y1, Y5
+ VMULPD Y8, Y2, Y2
+ VMULPD Y9, Y3, Y3
+ VMULPD Y10, Y4, Y4
+ VMULPD Y11, Y5, Y5
+ VADDSUBPD Y4, Y2, Y2
+ VADDSUBPD Y5, Y3, Y3
+ VMOVUPD (AX), Y0
+ VMOVUPD 32(AX), Y1
+ VADDPD Y2, Y0, Y4
+ VADDPD Y3, Y1, Y5
+ VSUBPD Y2, Y0, Y6
+ VSUBPD Y3, Y1, Y7
+ VMOVUPD Y4, (AX)
+ VMOVUPD Y5, 32(AX)
+ VMOVUPD Y6, 64(AX)
+ VMOVUPD Y7, 96(AX)
+ ADDQ $128, AX
+ CMPQ AX, DX
+ JB fourloop
  VZEROUPPER
  RET

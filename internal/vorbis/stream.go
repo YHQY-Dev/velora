@@ -40,7 +40,6 @@ type Decoder struct {
 	win                       [2][]float64
 	spectrum, curve, previous [][]float64
 	scratch                   []byte
-	work                      []float64
 	prev                      int
 	samples                   int64
 	pcm, ready                []byte
@@ -120,17 +119,19 @@ func Open(src ogg.Source, id []byte) (*Decoder, error) {
 	n := d.half[1]
 	planes := make([][]float64, 3*d.Channels)
 	samples := make([]float64, n*len(planes))
-	for i := range planes {
-		planes[i] = samples[:n:n]
-		samples = samples[n:]
-	}
 	d.spectrum, d.curve, d.previous = planes[:d.Channels], planes[d.Channels:2*d.Channels], planes[2*d.Channels:]
+	// The inverse consumes all bins before writing any output. Place each
+	// floor next to its spectrum so the pair can hold both output halves.
+	for i := range d.spectrum {
+		d.curve[i] = samples[: n : 2*n]
+		d.spectrum[i] = samples[n : 2*n : 2*n]
+		d.previous[i] = samples[2*n : 3*n : 3*n]
+		samples = samples[3*n:]
+	}
 	d.scratch = make([]byte, n*d.Channels)
-	d.pcm = make([]byte, 2*n*d.Channels)
-	d.work = make([]float64, n*2)
 	return d, nil
 }
-func (d *Decoder) EnableFloat() { d.floating = true; d.pcm = make([]byte, 2*len(d.pcm)) }
+func (d *Decoder) EnableFloat() { d.floating = true; d.pcm = nil }
 func (d *Decoder) Read(dst []byte) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
@@ -292,6 +293,15 @@ func (d *Decoder) decode(p ogg.Packet) error {
 		pair := m.pairs[i]
 		uncouple(d.spectrum[pair[0]], d.spectrum[pair[1]])
 	}
+	// Output precision is selected after Open. Delay allocation until
+	// the first overlap, avoiding a discarded integer buffer for floats.
+	if d.pcm == nil && d.prev != 0 {
+		size := 2 * d.half[1] * d.Channels
+		if d.floating {
+			size *= 2
+		}
+		d.pcm = make([]byte, size)
+	}
 	frames := (n + d.prev) / 2
 	if d.prev == 0 {
 		frames = 0
@@ -310,7 +320,7 @@ func (d *Decoder) decode(p ogg.Packet) error {
 		return ErrInvalid
 	}
 	for c, x := range d.spectrum {
-		w := d.work[:2*n]
+		w := d.curve[c][:2*n]
 		if used[c] {
 			for i := range x {
 				x[i] *= d.curve[c][i]
