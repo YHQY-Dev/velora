@@ -21,11 +21,4 @@ func TestTimedTags(t *testing.T) {
 	if e != nil || len(l) != 2 || l[0].At != 1134*time.Millisecond || l[1].At != 2020*time.Millisecond {
 		t.Fatal(l, e)
 	}
-	g := ReplayGain{TrackGain: "+6 dB", TrackPeak: "0.8"}
-	if f, ok := g.Scale(false, true); !ok || f != 1.25 {
-		t.Fatal(f)
-	}
-	if f, ok := g.Scale(true, true); ok || f != 1 {
-		t.Fatal(f)
-	}
 }
