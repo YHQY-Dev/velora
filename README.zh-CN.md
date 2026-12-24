@@ -2,7 +2,7 @@
 
 [English](README.md) · [Apache-2.0 许可证](LICENSE) · [第三方许可与源码分发要求](docs/release.md#distribution)
 
-Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。详见 [v1.3.0 支持范围](docs/v1.3.0.md)、[播放辅助接口](docs/playback.md)及[历史版本说明](docs/release.md)。
+Velora 使用 Go 1.20+ 将音频文件或网络流解码为 PCM，不依赖 CGO 或音频设备。1.0 版提供稳定的公共 Go API。详见 [v1.4.0 发布前验证](docs/v1.4.0.md)、[v1.3.0 支持范围](docs/v1.3.0.md)、[播放辅助接口](docs/playback.md)及[历史版本说明](docs/release.md)。
 
 ```sh
 go get github.com/YHQY-Dev/velora@v1.3.0

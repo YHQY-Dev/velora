@@ -1,3 +1,10 @@
+# Velora v1.4.0 (unreleased)
+
+- Correct SILK synthesis, stereo transitions and CELT folding/anti-collapse. Add optional full-stream Opus PCM comparison.
+- Reduce repeated Vorbis setup, AAC working storage and Ogg CRC cost. Speed up common stereo ALAC/WavPack paths and avoid DSDIFF per-block scratch allocations.
+- Add bounded TAK indexing, Musepack preroll, adjacent M4A reads and implicit HE-AAC double-clock edit handling. Improve stereo resampling and album peak fallback.
+- See [measurements, reference provenance and release checks](v1.4.0.md). No new runtime dependencies or changes to format stability guarantees. The [TAK source obligations](../internal/tak/NOTICE) apply to the new seek implementation too.
+
 # Velora v1.3.0
 
 Install with `go get github.com/YHQY-Dev/velora@v1.3.0` (Go 1.20+, no CGO). This release focuses on read-only music playback, not editing, encoding or device management.

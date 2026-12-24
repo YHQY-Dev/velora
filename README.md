@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Apache-2.0](LICENSE) · [Third-party licenses and source obligations](docs/release.md#distribution)
 
-Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. Version 1.0 stabilizes the public Go API. See [v1.3.0 coverage](docs/v1.3.0.md), [playback helpers](docs/playback.md) and [previous releases](docs/release.md).
+Velora decodes audio files and streams to PCM in Go 1.20+ without CGO or an audio device. Version 1.0 stabilizes the public Go API. See [v1.4.0 pre-release validation](docs/v1.4.0.md), [v1.3.0 coverage](docs/v1.3.0.md), [playback helpers](docs/playback.md) and [previous releases](docs/release.md).
 
 ```sh
 go get github.com/YHQY-Dev/velora@v1.3.0
