@@ -99,7 +99,7 @@ func (d *oggStream) Info() StreamInfo {
 }
 func (d *aacStream) Info() StreamInfo {
 	n := d.source.Frames
-	if d.he != nil {
+	if d.he != nil && !d.source.DownsampledSBR() {
 		n *= 2
 	}
 	if n == 0 {

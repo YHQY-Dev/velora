@@ -59,8 +59,19 @@ func (c *sbrChannel) analysis(in []float64) {
 // synthesis runs the 64-band synthesis QMF bank over 32 slots of X to 2048
 // samples.
 func (c *sbrChannel) synthesis(x *[sbrSlots][64]complex128, out []float64) {
+	c.synthesize(x, out, false)
+}
+func (c *sbrChannel) synthesize(x *[sbrSlots][64]complex128, out []float64, discard bool) {
+	// Downsampled SBR uses the lower 32 subbands and even window taps.
+	bands := len(out) / sbrSlots
+	stride := 64 / bands
 	var w [640]float64
-	for l := 0; l < sbrSlots; l++ {
+	// Only ten 128-value slots survive in the synthesis delay line.
+	first := 0
+	if discard {
+		first = sbrSlots - len(c.synV)/128
+	}
+	for l := first; l < sbrSlots; l++ {
 		copy(c.synV[128:], c.synV[:1152])
 		xs := &x[l]
 		// Angles at n and 127-n sum to -(2k+1)π. The sine term
@@ -68,24 +79,27 @@ func (c *sbrChannel) synthesis(x *[sbrSlots][64]complex128, out []float64) {
 		for n := 0; n < 64; n++ {
 			var re, im float64
 			cs, sn := &synCos[n], &synSin[n]
-			for k := 0; k < 64; k++ {
+			for k := 0; k < bands; k++ {
 				re += real(xs[k]) * cs[k]
 				im += imag(xs[k]) * sn[k]
 			}
 			c.synV[n], c.synV[127-n] = re-im, -re-im
 		}
+		if discard {
+			continue
+		}
 		for i := 0; i < 5; i++ {
-			for j := 0; j < 64; j++ {
+			for j := 0; j < 64; j += stride {
 				w[128*i+j] = c.synV[256*i+j] * sbrQMFWindow[128*i+j]
 				w[128*i+64+j] = c.synV[256*i+192+j] * sbrQMFWindow[128*i+64+j]
 			}
 		}
-		for j := 0; j < 64; j++ {
+		for j := 0; j < 64; j += stride {
 			var s float64
 			for i := 0; i < 10; i++ {
 				s += w[64*i+j]
 			}
-			out[64*l+j] = s
+			out[bands*l+j/stride] = s
 		}
 	}
 }
@@ -93,10 +107,10 @@ func (c *sbrChannel) synthesis(x *[sbrSlots][64]complex128, out []float64) {
 // process runs SBR on one channel's 1024 core samples and returns the QMF
 // matrix X to synthesise (§4.6.18.8). With no SBR data for this frame, the
 // high band carried over from the last frame is kept and the rest is empty.
-func (e *sbrElement) process(ch int, in []float64, haveData bool) *[sbrSlots][64]complex128 {
+func (e *sbrElement) process(ch int, in []float64, haveData bool, x *[sbrSlots][64]complex128) *[sbrSlots][64]complex128 {
 	c := &e.ch[ch]
 	c.analysis(in)
-	x := new([sbrSlots][64]complex128)
+	*x = [sbrSlots][64]complex128{}
 	kx := 32
 	if e.tablesOK {
 		kx = e.kx

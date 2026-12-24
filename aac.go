@@ -10,7 +10,7 @@ import (
 var ErrInvalidAAC = aac.ErrInvalid
 var ErrUnsupportedAAC = aac.ErrUnsupported
 
-// OpenADTS decodes mono or stereo AAC-LC. ADTS has no standard priming edit.
+// OpenADTS decodes AAC-LC channel configurations 1–7. ADTS has no standard priming edit.
 func OpenADTS(src io.Reader) (Decoder, error) {
 	s, pos := seekOrigin(src)
 	return openADTS(src, s, pos)
@@ -32,9 +32,17 @@ func openADTS(src io.Reader, s io.ReadSeeker, pos int64) (Decoder, error) {
 	return openAAC(p, reset, s)
 }
 
-// OpenM4A decodes single-track AAC-LC or ALAC with at most one normal-rate edit.
+// OpenM4A decodes the first sound track, honoring its edit list.
 func OpenM4A(src io.ReaderAt, size int64) (Decoder, error) {
-	p, err := packets.OpenM4A(src, size)
+	return OpenM4ATrack(src, size, 0)
+}
+
+// M4ATrackCount counts sound tracks, including unsupported codecs.
+func M4ATrackCount(src io.ReaderAt, size int64) (int, error) { return packets.M4ATrackCount(src, size) }
+
+// OpenM4ATrack selects a zero-based sound track in movie order.
+func OpenM4ATrack(src io.ReaderAt, size int64, index int) (Decoder, error) {
+	p, err := packets.OpenM4ATrack(src, size, index)
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +59,7 @@ type aacStream struct {
 	source     *packets.Audio
 	codec      *aac.Decoder
 	buf        [4096]byte
+	multi      []byte
 	he         []byte
 	prepared   bool
 	floats     []byte
@@ -65,7 +74,7 @@ func (d *aacStream) Format() PCMFormat {
 		depth = 32
 	}
 	if d.he != nil {
-		return PCMFormat{2 * d.source.SampleRate, 2, depth}
+		return PCMFormat{len(d.he) / 4096 * d.source.SampleRate, 2, depth}
 	}
 	return PCMFormat{d.source.SampleRate, d.source.Channels, depth}
 }
@@ -86,6 +95,8 @@ func (d *aacStream) init(p *packets.Audio) error {
 		p = d.source
 		c.Reset()
 	}
+	c.BackPairFirst = p.BackPairFirst()
+	c.Downsampled = p.DownsampledSBR()
 	unit, e := p.Next()
 	if e != nil {
 		return e
@@ -96,11 +107,18 @@ func (d *aacStream) init(p *packets.Audio) error {
 	if d.codec != nil && (d.he != nil) != c.HE() {
 		return ErrInvalidAAC
 	}
-	*d = aacStream{floats: d.floats, container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames, prepared: true}
+	*d = aacStream{multi: d.multi, floats: d.floats, container: d.container, source: p, codec: c, skip: p.Priming, left: p.Frames, prepared: true}
+	if p.Channels > 2 && d.multi == nil {
+		d.multi = make([]byte, 2048*p.Channels)
+	}
 	if c.HE() {
-		d.he = make([]byte, 8192)
-		d.skip *= 2
-		d.left *= 2
+		factor := int64(2)
+		if p.DownsampledSBR() {
+			factor = 1
+		}
+		d.he = make([]byte, 4096*factor)
+		d.skip *= factor
+		d.left *= factor
 	}
 	if d.left == 0 {
 		d.left = -1
@@ -136,10 +154,13 @@ func (d *aacStream) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		dst := d.buf[:]
+		if d.multi != nil {
+			dst = d.multi
+		}
 		block := int64(1024)
 		if d.he != nil {
 			dst = d.he
-			block = 2048
+			block = int64(len(d.he) / 4)
 		}
 		if d.floats != nil {
 			dst = d.floats

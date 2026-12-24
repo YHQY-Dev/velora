@@ -62,7 +62,7 @@ func OpenFloat32(src io.Reader, opts ...Option) (FloatDecoder, error) {
 func (d *aacStream) enableFloat() {
 	n := 4096 * d.source.Channels
 	if d.he != nil {
-		n = 16384
+		n = 2 * len(d.he)
 	}
 	d.floats = make([]byte, n)
 }

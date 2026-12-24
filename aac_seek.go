@@ -2,6 +2,7 @@ package velora
 
 import (
 	"io"
+	"math"
 
 	"github.com/YHQY-Dev/velora/packets"
 )
@@ -17,7 +18,13 @@ type seekAAC struct {
 func (d *seekAAC) Read(p []byte) (int, error) {
 	n, e := d.aacStream.Read(p)
 	d.position += int64(n)
-	if n > 0 && len(d.pending) == 0 && d.index.due(d.position, d.Format()) {
+	if n > 0 && len(d.pending) == 0 {
+		d.recordPoint()
+	}
+	return n, e
+}
+func (d *seekAAC) recordPoint() {
+	if d.index.due(d.position, d.Format()) {
 		// A drained unit needs no payload copy: Next always overwrites it.
 		restoreCursor, left := d.source.Checkpoint(), d.left
 		restore := d.codec.Checkpoint()
@@ -29,10 +36,9 @@ func (d *seekAAC) Read(p []byte) (int, error) {
 			d.prepared = false
 		})
 	}
-	return n, e
 }
 func (d *seekAAC) SeekFrame(n int64) error {
-	if n < 0 || n >= 1<<60 || d.source.Frames != 0 && n > d.Info().TotalFrames {
+	if n < 0 || n > math.MaxInt64/int64(d.Format().Channels*d.Format().BitsPerSample/8) || d.source.Frames != 0 && n > d.Info().TotalFrames {
 		return ErrFrameRange
 	}
 	target := n * int64(d.Format().BitsPerSample/8*d.Format().Channels)
@@ -57,6 +63,40 @@ func (d *seekAAC) SeekFrame(n int64) error {
 	if int64(len(d.pending)) <= target-d.position {
 		d.position += int64(len(d.pending))
 		d.pending = nil
+	}
+	if d.he != nil && len(d.pending) == 0 {
+		block := int64(len(d.he) / 4)
+		for d.skip >= block || target-d.position >= (block-d.skip)*width {
+			if !d.prepared {
+				unit, e := d.source.Next()
+				if e == nil {
+					e = d.codec.Prepare(unit)
+				}
+				if e != nil {
+					d.err = e
+					if e == io.EOF {
+						return ErrFrameRange
+					}
+					return e
+				}
+			}
+			d.prepared = false
+			if e := d.codec.Output(nil, false); e != nil {
+				d.err = e
+				return e
+			}
+			if d.skip >= block {
+				d.skip -= block
+				continue
+			}
+			frames := block - d.skip
+			d.skip = 0
+			d.position += frames * width
+			if d.left >= 0 {
+				d.left -= frames
+			}
+			d.recordPoint()
+		}
 	}
 	for d.he == nil && len(d.pending) == 0 && (d.skip >= 2048 || target-d.position >= (2048-d.skip)*width) {
 		if !d.prepared {

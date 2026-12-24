@@ -73,26 +73,35 @@ func (d *Decoder) Clone() *Decoder {
 	return &Decoder{element: &e}
 }
 
-func (d *Decoder) Render(left, right []float64, dst []byte, floating bool) error {
-	if len(dst) < 8192 || floating && len(dst) < 16384 {
+func (d *Decoder) Render(left, right []float64, dst []byte, floating, downsampled bool) error {
+	n := 2048
+	if downsampled {
+		n = 1024
+	}
+	discard := dst == nil
+	if !discard && (len(dst) < 4*n || floating && len(dst) < 8*n) {
 		return errSBR
 	}
 	e := d.element
-	x := e.process(0, left, d.hit)
-	l, r := d.out[0][:], d.out[1][:]
+	var scratch [sbrSlots][64]complex128
+	x := e.process(0, left, d.hit, &scratch)
+	l, r := d.out[0][:n], d.out[1][:n]
 	switch {
 	case e.stereo:
-		e.ch[0].synthesis(x, l)
-		e.ch[1].synthesis(e.process(1, right, d.hit), r)
+		e.ch[0].synthesize(x, l, discard)
+		e.ch[1].synthesize(e.process(1, right, d.hit, &scratch), r, discard)
 	case e.ps != nil:
 		a, b := e.ps.apply(x, e.ch[0].ahead(), d.hit && e.psHit)
-		e.ch[0].synthesis(a, l)
-		e.ch[1].synthesis(b, r)
+		e.ch[0].synthesize(a, l, discard)
+		e.ch[1].synthesize(b, r, discard)
 	default:
-		e.ch[0].synthesis(x, l)
+		e.ch[0].synthesize(x, l, discard)
 		r = l
 	}
 	d.hit = false
+	if discard {
+		return nil
+	}
 	if floating {
 		pcm.FloatStereo(dst, l, r, 1./32768)
 	} else {

@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/YHQY-Dev/velora/internal/aac/he"
+	"github.com/YHQY-Dev/velora/internal/aac/pce"
 	"github.com/YHQY-Dev/velora/internal/pcm"
 )
 
@@ -13,24 +14,31 @@ var ErrInvalid = fault.Invalid("velora: malformed AAC access unit")
 var ErrUnsupported = fault.Feature("velora: unsupported AAC configuration")
 
 type Decoder struct {
-	rate, count int
-	seed        uint32
-	priorSeed   uint32
-	last        []byte
-	quant       [1024]int16 // magnitude ≤ 8191 before pulse adjustment
-	ch          [2]channel
-	work        synthesis
-	filter      []Filter
-	ext         *he.Decoder
-	started     bool
+	rate, count   int
+	seed          uint32
+	priorSeed     uint32
+	last          []byte
+	quant         [1024]int16 // magnitude ≤ 8191 before pulse adjustment
+	pair          [2]channel
+	ch            []channel
+	work          synthesis
+	filter        []Filter
+	ext           *he.Decoder
+	started       bool
+	Downsampled   bool
+	BackPairFirst bool
 }
 
 func New(rate, channels int) (*Decoder, error) {
-	if channels < 1 || channels > 2 {
+	if channels < 1 || channels > 8 || channels == 7 {
 		return nil, ErrUnsupported
 	}
 	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
 	// Channels render serially. Overlap is private, FFT scratch is reusable.
+	d.ch = d.pair[:]
+	if channels > 2 {
+		d.ch = make([]channel, channels)
+	}
 	d.filter = make([]Filter, channels)
 	d.work.init()
 	for i := range d.filter {
@@ -59,12 +67,12 @@ func (d *Decoder) Checkpoint() func() {
 	if d.ext == nil && len(d.last) > 0 && len(d.last) < 8192*d.count {
 		data := append([]byte(nil), d.last...)
 		prior := d.priorSeed
-		return func() { d.Reset(); d.seed = prior; var scratch [4096]byte; _ = d.Decode(data, scratch[:]) }
+		return func() { d.Reset(); d.seed = prior; var scratch [16384]byte; _ = d.Decode(data, scratch[:]) }
 	}
 	seed := d.seed
 	ext := d.ext.Clone()
-	var prev [2]int
-	var overlap [2][1024]float64
+	prev := make([]int, d.count)
+	overlap := make([][1024]float64, d.count)
 	for i := range d.filter {
 		f := &d.filter[i]
 		prev[i], overlap[i] = f.prev, f.overlap
@@ -89,7 +97,7 @@ func (d *Decoder) Render(data, dst []byte, floating bool) error {
 }
 func (d *Decoder) HE() bool { return d.ext != nil }
 func (d *Decoder) Output(dst []byte, floating bool) error {
-	if len(dst) < 2048*d.count || floating && len(dst) < 4096*d.count {
+	if (dst != nil || d.ext == nil) && (len(dst) < 2048*d.count || floating && len(dst) < 4096*d.count) {
 		return ErrInvalid
 	}
 	for j := 0; j < d.count; j++ {
@@ -99,7 +107,7 @@ func (d *Decoder) Output(dst []byte, floating bool) error {
 	}
 	left, right := d.ch[0].spec[:], d.ch[1].spec[:]
 	if d.ext != nil {
-		if err := d.ext.Render(left, right, dst, floating); err != nil {
+		if err := d.ext.Render(left, right, dst, floating, d.Downsampled); err != nil {
 			return ErrInvalid
 		}
 		return nil
@@ -112,18 +120,27 @@ func (d *Decoder) Output(dst []byte, floating bool) error {
 		}
 		return nil
 	}
-	for i, x := range left {
-		if floating {
-			binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(float32(x/32768)))
-			continue
+	// AAC channel configuration 3–7 stores the center first, then pairs,
+	// then LFE. Publish WAVE order (front, LFE, back, side).
+	order := [9][8]int{1: {0}, 3: {1, 2, 0}, 4: {1, 2, 0, 3}, 5: {1, 2, 0, 3, 4}, 6: {1, 2, 0, 5, 3, 4}, 8: {1, 2, 0, 7, 5, 6, 3, 4}}
+	if d.BackPairFirst {
+		order[8] = [8]int{1, 2, 0, 7, 3, 4, 5, 6}
+	}
+	for j, k := range order[d.count][:d.count] {
+		for frame, x := range d.ch[k].spec {
+			i := frame*d.count + j
+			if floating {
+				binary.LittleEndian.PutUint32(dst[4*i:], math.Float32bits(float32(x/32768)))
+				continue
+			}
+			x = math.RoundToEven(x)
+			if x > 32767 {
+				x = 32767
+			} else if x < -32768 {
+				x = -32768
+			}
+			binary.LittleEndian.PutUint16(dst[2*i:], uint16(int16(x)))
 		}
-		x = math.RoundToEven(x)
-		if x > 32767 {
-			x = 32767
-		} else if x < -32768 {
-			x = -32768
-		}
-		binary.LittleEndian.PutUint16(dst[2*i:], uint16(int16(x)))
 	}
 	return nil
 }
@@ -140,6 +157,19 @@ func (d *Decoder) parseUnit(data []byte, skip bool) error {
 	// Borrow the packet only until the next source read.
 	d.priorSeed, d.last = d.seed, data
 	b := bits{data: data}
+	if len(data) > 0 && data[0]>>5 == 5 {
+		cfg, f, end := pce.Parse(data, 3)
+		if (cfg == pce.BackFirst) != d.BackPairFirst {
+			return ErrUnsupported
+		}
+		if cfg == 7 {
+			cfg = 8
+		}
+		if cfg != d.count || f >= len(pce.Rates) || pce.Rates[f] != d.rate {
+			return ErrUnsupported
+		}
+		b.pos = end * 8
+	}
 	at := 0
 	for !b.bad {
 		kind := b.read(3)
@@ -155,12 +185,15 @@ func (d *Decoder) parseUnit(data []byte, skip bool) error {
 			if n == 15 {
 				n += b.read(8) - 1
 			}
-			if n > 0 && at == d.count {
+			if n > 0 && at > 0 {
 				kind := b.read(4)
 				n = 8*n - 4
 				if kind == 13 || kind == 14 {
+					if at != d.count {
+						return ErrUnsupported
+					}
 					if d.ext == nil {
-						if d.started {
+						if d.started || d.count > 2 {
 							return ErrUnsupported
 						}
 						d.ext = he.New(d.rate, at == 2)
@@ -225,7 +258,7 @@ func (d *Decoder) parseUnit(data []byte, skip bool) error {
 				}
 			}
 			if common != nil && !skip {
-				stereo(&d.ch[0], &d.ch[1], &ms)
+				stereo(&d.ch[at], &d.ch[at+1], &ms)
 			}
 			at += n
 		default:
