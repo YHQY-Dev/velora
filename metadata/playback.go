@@ -144,11 +144,17 @@ func ParseLRC(raw string) ([]Lyric, error) {
 }
 
 // Scale returns a linear playback multiplier, optionally capped by the
-// corresponding peak. Missing or invalid gain returns unity and false.
+// corresponding peak (track peak if album peak is absent). For a constant
+// album multiplier supply the same measured album peak on every track.
+// Missing or invalid gain returns unity and false.
 func (g ReplayGain) Scale(album, preventClipping bool) (float64, bool) {
 	gain, peak := g.TrackGain, g.TrackPeak
 	if album {
 		gain, peak = g.AlbumGain, g.AlbumPeak
+		// A missing album peak need not leave the current track unprotected.
+		if strings.TrimSpace(peak) == "" {
+			peak = g.TrackPeak
+		}
 	}
 	gain = strings.TrimSpace(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(gain)), "db"))
 	db, e := strconv.ParseFloat(gain, 64)

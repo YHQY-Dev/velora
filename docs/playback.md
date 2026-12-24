@@ -22,7 +22,7 @@ if err != nil { return err }
 // Read interleaved samples from out. Process n > 0 even when err == io.EOF.
 ```
 
-`nil` keeps channels; `[][]float64{{0.5, 0.5}}` averages stereo into mono. The adapter uses bounded lookahead, a windowed-sinc filter, and integer phase stepping. It emits ceil(input frames × target rate / source rate) frames. Recreate it after a seek. Missing gain yields unity; a missing peak cannot protect against clipping. The output is not limited.
+`nil` keeps channels; `[][]float64{{0.5, 0.5}}` averages stereo into mono. The adapter uses bounded lookahead, a windowed-sinc filter, and integer phase stepping. It emits ceil(input frames × target rate / source rate) frames. Recreate it after a seek. Missing gain yields unity. `Scale(true, true)` caps album gain by album peak, falling back to track peak only if album peak is absent. For a uniform album level pass a single common gain to `NewGapless`; per-track caps can differ. With no usable peak there is no clipping protection. Tags do not predict post-mix or intersample peaks. The output is not limited.
 
 `playback.NewMeter(rate, weights, binFrames, emit)` measures integrated loudness with K weighting and absolute/relative gating. Specify energy weights in decoded channel order, not matrix coefficients. Supply `0, nil` to skip waveform collection. Pass complete audio through `Add`, then `Flush` the final partial bin and query `Integrated`. This is not full EBU certification or a true-peak meter.
 
