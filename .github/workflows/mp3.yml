@@ -2,7 +2,9 @@ name: Audio verification
 on:
   push:
     branches: [main]
+    paths-ignore: ['**/*.md']
   pull_request:
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
     inputs:
       baseline:
@@ -11,12 +13,17 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  group: audio-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   native:
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        # Keep CPU measurements isolated from race and fuzz workers.
+        lane: [matrix, checks, fuzz, performance]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
@@ -31,9 +38,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-          cache: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg wavpack
+          cache-dependency-path: candidate/benchmarks/*/go.sum
+      - if: matrix.lane != 'fuzz'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg wavpack
       - name: Reference vectors and all-format benchmarks
+        if: matrix.lane == 'matrix'
         working-directory: candidate
         shell: bash
         env:
@@ -43,13 +52,16 @@ jobs:
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
           go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 . | tee ../results/matrix.txt
-          go test -tags purego -run '^(TestCELLAR|TestCodecMatrix)$' -count=1 .
+          go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub)$' -count=1 .
+          go test -v -run '^TestRangeScrub$' -count=1 . | tee ../results/ranges.txt
+          go test -run '^$' -cpu=1 -bench '^BenchmarkCodecMatrix$/(ADTS|Vorbis|Opus|ALAC|WavPack|M4A)$/First$' -benchmem -benchtime=250ms -count=5 . | tee ../results/startup.txt
           go test -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap.txt
           go test -tags purego -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap-scalar.txt
           go test -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
           go test -tags purego -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
           LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A)$' -count=1 .
       - name: Native and scalar checks
+        if: matrix.lane == 'checks'
         working-directory: candidate
         run: |
           go version
@@ -57,9 +69,17 @@ jobs:
           go vet ./...
           go test ./...
           go test -tags purego ./...
+      - name: Fuzz decoders and containers
+        if: matrix.lane == 'fuzz'
+        working-directory: candidate
+        env:
+          FFMPEG: ''
+        run: |
           go test ./internal/layer3 -run '^$' -fuzz '^FuzzFrame$' -fuzztime=20s -parallel=2
           go test ./internal/layer3 -run '^$' -fuzz '^FuzzPairBatch$' -fuzztime=20s -parallel=2
           go test ./internal/opus -run '^$' -fuzz '^FuzzFrame$' -fuzztime=20s -parallel=2
+          go test ./internal/ogg -run '^$' -fuzz '^FuzzChecksum$' -fuzztime=10s -parallel=2
+          go test ./internal/vorbis -run '^$' -fuzz '^FuzzCursor$' -fuzztime=10s -parallel=2
           go test ./internal/alac -run '^$' -fuzz '^FuzzElement$' -fuzztime=15s -parallel=2
           go test ./internal/aac -run '^$' -fuzz '^FuzzAccessUnit$' -fuzztime=20s -parallel=2
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
@@ -68,15 +88,18 @@ jobs:
           go test ./metadata -run '^$' -fuzz '^FuzzRead$' -fuzztime=15s -parallel=2
           go test ./internal/webm -run '^$' -fuzz '^FuzzLace$' -fuzztime=15s -parallel=2
       - name: Concurrent stream race checks
+        if: matrix.lane == 'checks'
         working-directory: candidate
         # Only Go's race detector requires the native toolchain.
         env:
           CGO_ENABLED: '1'
         run: go test -race -count=1 ./...
       - name: FFmpeg PCM, float output and seeks
+        if: matrix.lane == 'checks'
         working-directory: candidate/benchmarks/mp3
         run: go test ./... -count=1
       - name: Native peer benchmarks and six-format PCM checks
+        if: matrix.lane == 'performance'
         working-directory: candidate/benchmarks/audio
         run: |
           mkdir -p ../../../results/peers
@@ -88,13 +111,13 @@ jobs:
           FLAC_FILE="$RUNNER_TEMP/test.flac" go test -cpu=1 -bench=Decode -benchtime=150ms -count=3 | tee ../../../results/peers/flac.txt
         shell: bash
       - uses: actions/checkout@v4
-        if: env.BASE != '0000000000000000000000000000000000000000'
+        if: matrix.lane == 'performance' && env.BASE != '0000000000000000000000000000000000000000'
         with:
           path: baseline
           ref: ${{ env.BASE }}
           persist-credentials: false
       - name: Compare alternating single-CPU runs
-        if: env.BASE != '0000000000000000000000000000000000000000'
+        if: matrix.lane == 'performance' && env.BASE != '0000000000000000000000000000000000000000'
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/mp3
       - name: Compare FLAC throughput and allocations
         if: ${{ !cancelled() && hashFiles('baseline/internal/flac/stream.go') != '' }}
@@ -109,8 +132,8 @@ jobs:
         if: ${{ !cancelled() && hashFiles('baseline/aac.go') != '' }}
         run: bash candidate/benchmarks/mp3/compare.sh baseline results/aac AAC
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && (matrix.lane == 'matrix' || matrix.lane == 'performance')
         with:
-          name: audio-${{ matrix.runner }}
+          name: audio-${{ matrix.runner }}-${{ matrix.lane }}
           path: results/
           if-no-files-found: ignore
