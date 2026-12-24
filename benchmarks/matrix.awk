@@ -9,6 +9,13 @@ BEGIN {
         limit[c "/ColdSeek"] = 160 * 1024
         limit[c "/WarmSeek"] = 16 * 1024
     }
+    split("AC3 EAC3 WMA1 WMA2", broadcast)
+    for (i in broadcast) {
+        c = broadcast[i]
+        limit[c "/Probe"] = 8192
+        limit[c "/First"] = limit[c "/ColdSeek"] = (c ~ /^WMA/ ? 256 : 144) * 1024
+        limit[c "/WarmSeek"] = 8192
+    }
     # A 4096-frame stereo S16 block needs 16 KiB of PCM plus encoded data.
     limit["WavPack/First"] = limit["WavPack/ColdSeek"] = 32 * 1024
 }

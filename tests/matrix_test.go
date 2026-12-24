@@ -181,7 +181,13 @@ func BenchmarkCodecMatrix(b *testing.B) {
 							continue
 						}
 						if mode != "First" {
-							if e := velora.SeekFrame(d, size/4*9/10); e != nil {
+							frame := size / 4 * 9 / 10
+							// Alternate distinct frames so a last-buffer hit cannot hide
+							// the cost of actually moving between indexed positions.
+							if mode == "WarmSeek" && i%2 != 0 {
+								frame = size / 4 * 3 / 10
+							}
+							if e := velora.SeekFrame(d, frame); e != nil {
 								b.Fatal(e)
 							}
 						}

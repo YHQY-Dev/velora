@@ -39,8 +39,7 @@ jobs:
         with:
           go-version: stable
           cache-dependency-path: candidate/benchmarks/*/go.sum
-      - if: matrix.lane != 'fuzz'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg wavpack
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg wavpack
       - name: Reference vectors and all-format benchmarks
         if: matrix.lane == 'matrix'
         working-directory: candidate
@@ -51,15 +50,15 @@ jobs:
           WAVPACK=wavpack go test -run '^(TestWavPackPresets|TestHybrid|TestWavPackFloat)$' -count=1 ./tests
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
-          go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 ./tests | tee ../results/matrix.txt
+          go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix|TestMatrixDamage|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 ./tests | tee ../results/matrix.txt
           awk -f benchmarks/matrix.awk ../results/matrix.txt
           go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -count=1 ./tests
           go test -v -run '^TestRangeScrub$' -count=1 ./tests | tee ../results/ranges.txt
           go test -run '^$' -cpu=1 -bench '^BenchmarkCodecMatrix$/(ADTS|Vorbis|Opus|ALAC|WavPack|M4A)$/First$' -benchmem -benchtime=250ms -count=5 ./tests | tee ../results/startup.txt
           go test -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap.txt
           go test -tags purego -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap-scalar.txt
-          go test -cpu=1 -run '^TestFloat(Stereo|16)$' -bench '^BenchmarkFloat(Stereo|16)$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
-          go test -tags purego -cpu=1 -run '^TestFloat(Stereo|16)$' -bench '^BenchmarkFloat(Stereo|16)$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
+          go test -cpu=1 -run '^TestFloat(Stereo|16|24)$' -bench '^BenchmarkFloat(Stereo|16|24)$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
+          go test -tags purego -cpu=1 -run '^TestFloat(Stereo|16|24)$' -bench '^BenchmarkFloat(Stereo|16|24)$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
           LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A|EAC3|WMA2|Matroska)$' -count=1 ./tests
       - name: Native and scalar checks
         if: matrix.lane == 'checks'
@@ -86,6 +85,7 @@ jobs:
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzProbeReplay$' -fuzztime=15s -parallel=2
+          FFMPEG=ffmpeg VELORA_FUZZ_MATRIX=1 go test ./tests -run '^$' -fuzz '^FuzzMatrix$' -fuzztime=30s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2
           go test ./metadata -run '^$' -fuzz '^FuzzRead$' -fuzztime=15s -parallel=2
           go test ./internal/webm -run '^$' -fuzz '^FuzzLace$' -fuzztime=15s -parallel=2
