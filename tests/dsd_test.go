@@ -48,6 +48,7 @@ func TestDSD(t *testing.T) {
 	dff := chunk("FRM8", append(body, chunk("DSD ", raw)...))
 	var ref []byte
 	for _, p := range [][]byte{dsf, dff} {
+		checkProfile(t, p, velora.CodecDSD)
 		d := matrixOpen(t, p)
 		pcm, e := io.ReadAll(d)
 		if e != nil || len(pcm) != frames*6 || d.Format().SampleRate != 352800 || ref != nil && !bytes.Equal(pcm, ref) {

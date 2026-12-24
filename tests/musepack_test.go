@@ -30,6 +30,7 @@ func TestMusepackSV8(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	checkProfile(t, p, velora.CodecMusepack)
 	d := matrixOpen(t, p)
 	got, e := io.ReadAll(d)
 	if e != nil {

@@ -55,6 +55,7 @@ func TestHE(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
+			checkProfile(t, data, velora.CodecAAC)
 			d := matrixOpen(t, data)
 			got, e := io.ReadAll(d)
 			if e != nil {

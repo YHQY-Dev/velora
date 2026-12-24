@@ -18,7 +18,7 @@ func TestLongStream(t *testing.T) {
 	if os.Getenv("LONG_STREAM") != "1" || ff == "" {
 		t.Skip("set LONG_STREAM=1 and FFMPEG")
 	}
-	for _, tc := range []struct{ name, codec, format string }{{"TTA", "tta", "tta"}, {"CAF", "pcm_s24le", "caf"}, {"Wave64", "pcm_s24le", "w64"}, {"AU", "pcm_s24be", "au"}, {"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"OggFLAC", "flac", "ogg"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
+	for _, tc := range []struct{ name, codec, format string }{{"AC3", "ac3", "ac3"}, {"EAC3", "eac3", "eac3"}, {"WMA2", "wmav2", "asf"}, {"Matroska", "libopus", "matroska"}, {"TTA", "tta", "tta"}, {"CAF", "pcm_s24le", "caf"}, {"Wave64", "pcm_s24le", "w64"}, {"AU", "pcm_s24be", "au"}, {"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"OggFLAC", "flac", "ogg"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := t.TempDir() + "/long." + tc.format
 			args := []string{"-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(t*t*130+400*t)|0.25*sin(1043*t):s=48000:d=900", "-c:a", tc.codec}

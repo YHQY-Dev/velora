@@ -28,6 +28,7 @@ func TestTAK(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
+			checkProfile(t, p, velora.CodecTAK)
 			d := matrixOpen(t, p)
 			want := matrixFF(t, "-i", wav, "-f", depth, "-")
 			got, e := io.ReadAll(d)
