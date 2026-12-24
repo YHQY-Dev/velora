@@ -16,6 +16,22 @@ func (r *reader) wave() error {
 		return ErrUnsupported
 	}
 	end := int64(le.Uint32(h[4:])) + 8
+	var dataSize int64
+	rf := string(h[:4]) == "RF64"
+	if rf {
+		ds, e := r.at(12, 36)
+		if e != nil {
+			return e
+		}
+		if string(ds[:4]) != "ds64" || le.Uint32(ds[4:]) < 28 {
+			return ErrInvalid
+		}
+		end = int64(le.Uint64(ds[8:])) + 8
+		dataSize = int64(le.Uint64(ds[16:]))
+		if end < 48 || dataSize < 0 {
+			return ErrInvalid
+		}
+	}
 	if end > r.size {
 		return io.ErrUnexpectedEOF
 	}
@@ -26,6 +42,9 @@ func (r *reader) wave() error {
 		}
 		n := int64(le.Uint32(h[4:]))
 		pos += 8
+		if rf && string(h[:4]) == "data" && n == 0xffffffff {
+			n = dataSize
+		}
 		if n > end-pos {
 			return ErrInvalid
 		}

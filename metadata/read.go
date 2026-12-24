@@ -93,7 +93,9 @@ func (r *reader) scan() error {
 		return r.ogg()
 	case "FORM":
 		return r.aiff()
-	case "RIFF":
+	case "wvpk", "MAC ":
+		return r.tail()
+	case "RIFF", "RF64":
 		return r.wave()
 	}
 	if string(h[4:8]) == "ftyp" {
@@ -114,14 +116,26 @@ func (r *reader) scan() error {
 	} else if h[0] != 255 || h[1]&224 != 224 {
 		return ErrUnsupported
 	}
+	return r.tail()
+}
+func (r *reader) tail() error {
+	end := r.size
+	var id3 []byte
 	if r.size >= 128 {
 		tail, e := r.at(r.size-128, 128)
 		if e != nil {
 			return e
 		}
 		if string(tail[:3]) == "TAG" {
-			r.v1(tail)
+			id3 = tail
+			end -= 128
 		}
+	}
+	if e := r.ape(end); e != nil {
+		return e
+	}
+	if id3 != nil {
+		r.v1(id3)
 	}
 	return nil
 }

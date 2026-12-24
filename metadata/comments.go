@@ -52,6 +52,25 @@ func (r *reader) ogg() error {
 	}
 	var tag string
 	switch {
+	case bytes.HasPrefix(first.Data, []byte("\x7fFLAC")):
+		for {
+			p, err := stream.Next()
+			if err != nil {
+				return err
+			}
+			if len(p.Data) < 4 || int(be.Uint32(p.Data)&0xffffff) != len(p.Data)-4 {
+				return ErrInvalid
+			}
+			switch p.Data[0] & 127 {
+			case 4:
+				err = r.comments(p.Data[4:])
+			case 6:
+				err = r.flacPicture(p.Data[4:])
+			}
+			if err != nil || p.Data[0]&128 != 0 {
+				return err
+			}
+		}
 	case bytes.HasPrefix(first.Data, []byte("OpusHead")):
 		tag = "OpusTags"
 	case bytes.HasPrefix(first.Data, []byte("\x01vorbis")):
