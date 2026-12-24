@@ -30,7 +30,7 @@ func (a *Audio) lossless(src io.ReaderAt, b box) error {
 	c := &LosslessConfig{Block: int(be.Uint32(p)), Depth: int(p[5]), Factor: int(p[6]), Initial: int(p[7]), Limit: int(p[8])}
 	a.SampleRate = int(be.Uint32(p[20:]))
 	a.Channels = int(p[9])
-	if p[4] != 0 || c.Block < 1 || c.Block > 65536 || c.Depth != 16 && c.Depth != 24 && c.Depth != 32 || c.Limit > 31 || a.SampleRate <= 0 || a.SampleRate > 768000 || a.Channels < 1 || a.Channels > 2 {
+	if p[4] != 0 || c.Block < 1 || c.Block > 65536 || c.Depth != 16 && c.Depth != 24 && c.Depth != 32 || c.Limit > 31 || a.SampleRate <= 0 || a.SampleRate > 768000 || a.Channels < 1 || a.Channels > 8 {
 		return ErrUnsupported
 	}
 	a.ALAC = c

@@ -151,9 +151,38 @@ func (p *predictor) restore(x []int64, width int) {
 // stored before the compressed planes; a second cursor avoids copying them.
 func Decode(data, dst []byte, c *packets.LosslessConfig, ch, n int, work []int64) error {
 	b := cursor{p: data}
-	if int(b.get(3))+1 != ch {
-		return Unsupported
+	// ALAC places the center first and LFE last. Scatter each element
+	// directly into the interleaved PCM buffer in speaker order.
+	layouts := [9][8]int{{}, {0}, {0, 1}, {2, 0, 1}, {2, 0, 1, 3}, {2, 0, 1, 3, 4}, {2, 0, 1, 4, 5, 3}, {2, 0, 1, 4, 5, 6, 3}, {2, 6, 7, 0, 1, 4, 5, 3}}
+	if ch < 1 || ch > 8 || n <= 0 || n > c.Block || len(dst) < n*ch*(c.Depth/8) {
+		return Invalid
 	}
+	for i := 0; i < ch; {
+		kind := b.get(3)
+		count := 1
+		switch kind {
+		case 0, 3:
+		case 1:
+			count = 2
+		default:
+			return Unsupported
+		}
+		if i+count > ch || b.bad {
+			return Invalid
+		}
+		if err := element(&b, dst, c, ch, n, layouts[ch][i:i+count], work); err != nil {
+			return err
+		}
+		i += count
+	}
+	if b.get(3) != 7 || b.bad {
+		return Invalid
+	}
+	return nil
+}
+
+func element(b *cursor, dst []byte, c *packets.LosslessConfig, stride, n int, slots []int, work []int64) error {
+	ch := len(slots)
 	b.get(4)
 	if b.get(12) != 0 {
 		return Invalid
@@ -196,9 +225,9 @@ func Decode(data, dst []byte, c *packets.LosslessConfig, ch, n int, work []int64
 				p.c[j] = signed(b.get(16), 16)
 			}
 		}
-		extra = b
+		extra = *b
 		b.bit += low * n * ch
-		if b.bad || b.bit > 8*len(data) {
+		if b.bad || b.bit > 8*len(b.p) {
 			return Invalid
 		}
 		for i := 0; i < ch; i++ {
@@ -223,13 +252,13 @@ func Decode(data, dst []byte, c *packets.LosslessConfig, ch, n int, work []int64
 			} else {
 				v = work[j*n+i]<<low | extra.get(low)
 			}
+			off := (i*stride + slots[j]) * (c.Depth / 8)
 			for k := 0; k < c.Depth; k += 8 {
-				dst[0] = byte(v >> k)
-				dst = dst[1:]
+				dst[off+k/8] = byte(v >> k)
 			}
 		}
 	}
-	if b.get(3) != 7 || b.bad || extra.bad {
+	if b.bad || extra.bad {
 		return Invalid
 	}
 	return nil

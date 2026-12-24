@@ -25,7 +25,11 @@ func (d *losslessTrack) Info() StreamInfo {
 }
 func openLossless(p *packets.Audio) (Decoder, error) {
 	n := p.ALAC.Block * p.Channels
-	d := &losslessTrack{original: *p, work: make([]int64, n), buf: make([]byte, n*(p.ALAC.Depth/8))}
+	scratch := n
+	if p.Channels > 2 {
+		scratch = 2 * p.ALAC.Block
+	}
+	d := &losslessTrack{original: *p, work: make([]int64, scratch), buf: make([]byte, n*(p.ALAC.Depth/8))}
 	d.seek(0)
 	return &positioned{Decoder: d, seek: d.seek}, nil
 }
