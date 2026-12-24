@@ -48,10 +48,7 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 		s.plans[lm].Inverse(bins, work[:n*2])
 		z := work[(n-120)/2:]
 		dst := data[1024+j*n : 1024+(j+1)*n]
-		for i, w := range window {
-			dst[i] = w*z[i] + s.overlap[c][i]
-			s.overlap[c][i] = z[n+i] * window[119-i]
-		}
+		mdct.OverlapTail(z, z[n:], s.overlap[c][:], window[:], window[:], dst[:120], 1)
 		copy(dst[120:], z[120:n])
 	}
 	memory := s.memory[c]
@@ -82,11 +79,24 @@ func (s *transform) synthesize(l *layout, c int, x, y []float64) {
 			memory = data[i] + .850006103515625*memory
 			y[j] += memory
 		}
-		for j := end; j < len(y); j++ {
-			i := 1024 + j
-			data[i] += l.filter.apply(data[:], i)
-			memory = data[i] + .850006103515625*memory
-			y[j] += memory
+		// The constant portion uses one tap set and a fixed delay. Read
+		// filtered history in place: later samples depend on earlier ones.
+		f := l.filter
+		if f.gain == 0 {
+			for j := end; j < len(y); j++ {
+				memory = data[1024+j] + .850006103515625*memory
+				y[j] += memory
+			}
+		} else {
+			t := pitchTaps[f.tap]
+			history := data[1024+end-f.period-2 : 1024+len(y)-f.period+2]
+			for j := end; j < len(y); j++ {
+				x := history[j-end:][:5]
+				i := 1024 + j
+				data[i] += f.gain * (t[0]*x[2] + t[1]*(x[1]+x[3]) + t[2]*(x[0]+x[4]))
+				memory = data[i] + .850006103515625*memory
+				y[j] += memory
+			}
 		}
 	}
 	s.memory[c] = memory

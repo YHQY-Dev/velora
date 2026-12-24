@@ -13,13 +13,14 @@ import (
 var ErrInvalid = fault.Invalid("velora: invalid compressed packet stream")
 var ErrUnsupported = fault.Feature("velora: unsupported compressed packet stream")
 
-// Opus reads mapping family 0. PreSkip and all positions are at 48 kHz.
+// Opus reads mapping families 0 and 1. PreSkip and all positions are at 48 kHz.
 type Opus struct {
 	Channels     int
 	PreSkip      uint16
 	OriginalRate uint32
 	GainQ8       int16
 	r            *ogg.Reader
+	layout       *Mapping
 }
 
 // OpusPacket retains the TOC and all framing bytes. A negative Granule
@@ -42,11 +43,27 @@ func OpenOpus(src io.Reader) (*Opus, error) {
 	if len(h) < 19 || string(h[:8]) != "OpusHead" || h[9] == 0 || p.Granule != 0 {
 		return nil, ErrInvalid
 	}
-	if h[8] > 15 || h[18] != 0 || h[9] > 2 {
+	if h[8] > 15 || h[18] > 1 || h[9] > 8 || h[18] == 0 && h[9] > 2 {
 		return nil, ErrUnsupported
 	}
 	le := binary.LittleEndian
-	d := &Opus{int(h[9]), le.Uint16(h[10:]), le.Uint32(h[12:]), int16(le.Uint16(h[16:])), r}
+	d := &Opus{int(h[9]), le.Uint16(h[10:]), le.Uint32(h[12:]), int16(le.Uint16(h[16:])), r, nil}
+	if h[18] == 1 {
+		if len(h) < 21+d.Channels {
+			return nil, ErrInvalid
+		}
+		m := &Mapping{Streams: int(h[19]), Coupled: int(h[20])}
+		if m.Streams < 1 || m.Streams > 8 || m.Coupled > m.Streams {
+			return nil, ErrUnsupported
+		}
+		copy(m.Map[:], h[21:21+d.Channels])
+		for _, v := range m.Map[:d.Channels] {
+			if v != 255 && int(v) >= m.Streams+m.Coupled {
+				return nil, ErrInvalid
+			}
+		}
+		d.layout = m
+	}
 	p, err = r.Next()
 	if err != nil {
 		return nil, err
@@ -89,7 +106,25 @@ func (d *Opus) Next() (OpusPacket, error) {
 	if err != nil {
 		return OpusPacket{}, err
 	}
-	n := opusDuration(p.Data)
+	n := 0
+	if d.layout != nil {
+		rest := p.Data
+		for i := 0; i < d.layout.Streams; i++ {
+			var used *int
+			var length int
+			if i+1 < d.layout.Streams {
+				used = &length
+			}
+			samples := parseOpus(rest, nil, used)
+			if samples == 0 || i > 0 && samples != n {
+				return OpusPacket{}, ErrInvalid
+			}
+			n = samples
+			rest = rest[length:]
+		}
+	} else {
+		n = opusDuration(p.Data)
+	}
 	if n == 0 {
 		return OpusPacket{}, ErrInvalid
 	}
@@ -114,7 +149,12 @@ func (p OpusPacket) Frames(dst [][]byte) ([][]byte, error) {
 
 func opusDuration(p []byte) int { return splitOpus(p, nil) }
 
-func splitOpus(p []byte, out *[48][]byte) int {
+func splitOpus(p []byte, out *[48][]byte) int { return parseOpus(p, out, nil) }
+
+// For all but the final stream RFC 6716 Appendix B codes the final
+// frame length explicitly, after the regular VBR length fields.
+func parseOpus(p []byte, out *[48][]byte, used *int) int {
+	original := len(p)
 	if len(p) == 0 {
 		return 0
 	}
@@ -167,6 +207,13 @@ func splitOpus(p []byte, out *[48][]byte) int {
 	}
 	var sizes [48]int
 	if !vbr {
+		if used != nil {
+			var ok bool
+			p, ok = delimited(p, original, frames, 0, used)
+			if !ok {
+				return 0
+			}
+		}
 		if len(p)%frames != 0 || len(p)/frames > 1275 {
 			return 0
 		}
@@ -190,6 +237,13 @@ func splitOpus(p []byte, out *[48][]byte) int {
 			}
 			sizes[i-1] = n
 			total += n
+		}
+		if used != nil {
+			var ok bool
+			p, ok = delimited(p, original, 1, total, used)
+			if !ok {
+				return 0
+			}
 		}
 		if total > len(p) || len(p)-total > 1275 {
 			return 0

@@ -65,6 +65,13 @@ func unrank(x []float64, k int, idx uint32) {
 		}
 		row := shells[n]
 		p := row[k+1]
+		// Sparse shells usually start with zero. This interval already
+		// identifies the full tail norm, so skip the sign and search.
+		if idx >= row[k] && idx < p {
+			x[j] = 0
+			idx -= row[k]
+			continue
+		}
 		s := 1
 		if idx >= p {
 			s = -1
@@ -124,13 +131,34 @@ func rotate(x []float64, stride int, c, s float64) {
 		x[i], x[i+stride] = a*c+b*s, b*c-a*s
 	}
 }
+
+// Only reachable shell sizes need rotation coefficients. Share them
+// across frames and streams, not a trigonometric call per coded band.
+var rotations = func() (table [177][][3]complex128) {
+	for n, row := range shells {
+		if n < 3 {
+			continue
+		}
+		limit := min(len(row)-1, (n+1)/2)
+		table[n] = make([][3]complex128, limit)
+		for k := 1; k < limit; k++ {
+			for i, f := range [3]int{15, 10, 5} {
+				g := float64(n) / float64(n+k*f)
+				s, c := math.Sincos(math.Pi * .25 * g * g)
+				table[n][k][i] = complex(c, s)
+			}
+		}
+	}
+	return
+}()
+
 func spread(x []float64, blocks, k, mode int) {
 	if mode == 0 || 2*k >= len(x) {
 		return
 	}
 	n := len(x) / blocks
-	g := float64(len(x)) / float64(len(x)+k*[4]int{0, 15, 10, 5}[mode])
-	s, c := math.Sincos(math.Pi * .25 * g * g)
+	z := rotations[len(x)][k][mode-1]
+	s, c := imag(z), real(z)
 	for j := 0; j < blocks; j++ {
 		z := x[j*n : j*n+n]
 		if n >= 8 {

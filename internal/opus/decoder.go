@@ -19,15 +19,15 @@ type Decoder struct {
 	gain      float64
 	mode      int
 	frames    [48][]byte
-	pcm       [5760 * 4]byte
-	floats    []byte
+	pcm       []byte
+	floating  bool
 	pending   []byte
 }
 
 func New(src *packets.Opus) *Decoder {
 	return &Decoder{src: src, first: true, gain: math.Exp2(float64(src.GainQ8) * math.Log2(10) / 5120)}
 }
-func (d *Decoder) EnableFloat() { d.floats = make([]byte, 5760*4*d.src.Channels) }
+func (d *Decoder) EnableFloat() { d.floating = true }
 func (d *Decoder) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -96,15 +96,44 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 	if err != nil || len(frames) == 0 {
 		return packets.ErrInvalid
 	}
+	return d.decodeFrames(p, int(p.Data[0]), frames, nil)
+}
+
+// SkipPacket advances predictive state without packing samples. The caller
+// reserves the maximum packet duration, so the target cannot fall inside it.
+func (d *Decoder) SkipPacket(remaining int64) (int, error) {
+	if remaining < 5760 || len(d.pending) != 0 {
+		return 0, nil
+	}
+	p, err := d.src.Next()
+	if err != nil {
+		return 0, err
+	}
+	frames, err := p.Frames(d.frames[:0])
+	if err != nil || len(frames) == 0 {
+		return 0, packets.ErrInvalid
+	}
+	var skipped int
+	err = d.decodeFrames(p, int(p.Data[0]), frames, &skipped)
+	return skipped, err
+}
+
+func (d *Decoder) decodeFrames(p packets.OpusPacket, toc int, frames [][]byte, discard *int) error {
 	n := p.Samples / len(frames)
 	ch := d.src.Channels
 	step := 2 * ch
-	dst := d.pcm[:]
-	if d.floats != nil {
-		dst = d.floats
+	if d.floating {
 		step *= 2
 	}
-	toc := int(p.Data[0])
+	size := step * p.Samples
+	var dst []byte
+	if discard == nil {
+		if cap(d.pcm) < size {
+			d.pcm = make([]byte, size)
+		}
+		dst = d.pcm[:size]
+	}
+
 	coded := 1 + ((toc >> 2) & 1)
 	end := d.position + int64(p.Samples)
 	skip := 0
@@ -128,11 +157,14 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 	}
 	for j, f := range frames {
 		var out [2][2880]float64
-		if err = d.frame(f, toc>>3, coded, n, &out); err != nil {
+		if err := d.frame(f, toc>>3, coded, n, &out); err != nil {
 			return err
 		}
+		if discard != nil {
+			continue
+		}
 		if coded == 2 && ch == 2 {
-			if d.floats != nil {
+			if d.floating {
 				pcm.FloatStereo(dst[j*n*step:], out[0][:n], out[1][:n], d.gain/32768)
 			} else {
 				pcm.Stereo(dst[j*n*step:], out[0][:n], out[1][:n], d.gain, false)
@@ -149,7 +181,7 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 						v = out[c][i]
 					}
 				}
-				if d.floats != nil {
+				if d.floating {
 					binary.LittleEndian.PutUint32(dst[(j*n+i)*step+4*c:], math.Float32bits(float32(v*d.gain/32768)))
 					continue
 				}
@@ -158,7 +190,11 @@ func (d *Decoder) packet(p packets.OpusPacket) error {
 		}
 	}
 	d.position = end
-	d.pending = dst[min(skip, limit)*step : limit*step]
+	if discard != nil {
+		*discard = limit - min(skip, limit)
+	} else {
+		d.pending = dst[min(skip, limit)*step : limit*step]
+	}
 	return nil
 }
 
