@@ -42,6 +42,27 @@ func (b *cursor) get(n int) int64 {
 }
 func signed(x int64, n int) int64 { return x << (64 - n) >> (64 - n) }
 func (b *cursor) rice(k, width int) int64 {
+	// The prefix and payload fit in the same word even at bit offset 7.
+	if i := b.bit >> 3; len(b.p)-i >= 8 && k > 0 && k <= 31 && width <= 33 {
+		word := binary.BigEndian.Uint64(b.p[i:]) << uint(b.bit&7)
+		q := bits.LeadingZeros64(^word)
+		if q >= 9 {
+			b.bit += 9 + width
+			return int64(word << 9 >> uint(64-width))
+		}
+		b.bit += q + 1
+		if k == 1 {
+			return int64(q)
+		}
+		v := word << uint(q+1) >> uint(64-k)
+		b.bit += k
+		base := int64(q)<<k - int64(q)
+		if v < 2 {
+			b.bit--
+			return base
+		}
+		return base + int64(v) - 1
+	}
 	q := int64(0)
 	// Nine consecutive ones denote an escape, without a terminator.
 	if i := b.bit >> 3; len(b.p)-i >= 2 {

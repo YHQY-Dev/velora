@@ -135,9 +135,10 @@ func (r *Reader) decodeInto(dst []byte) error {
 	if n > r.maxBlock || (r.total != 0 && r.decoded+uint64(n) > r.total) {
 		return ErrInvalid
 	}
-	if r.samples == nil {
-		r.samples = make([]int64, r.maxBlock*r.Channels)
-
+	// STREAMINFO may advertise a much larger upper bound than any
+	// actual frame. Grow only when a validated frame needs the space.
+	if size := n * r.Channels; len(r.samples) < size {
+		r.samples = make([]int64, size)
 	}
 	for c := 0; c < r.Channels; c++ {
 		width := r.Depth
@@ -160,7 +161,7 @@ func (r *Reader) decodeInto(dst []byte) error {
 	}
 	size := n * r.Channels * r.Bytes()
 	if len(dst) < size {
-		if r.pcm == nil {
+		if len(r.pcm) < n*r.Channels*r.Bytes() {
 			r.pcm = make([]byte, len(r.samples)*r.Bytes())
 		}
 		dst = r.pcm

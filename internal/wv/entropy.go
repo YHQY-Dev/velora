@@ -88,21 +88,27 @@ func expand(u uint16) int32 {
 type medians [3]uint32
 
 func (m *medians) interval(zone int) (uint32, uint32) {
-	var start uint32
-	for i := 0; i < 3; i++ {
-		span := 1 + m[i]/16
-		d := uint32(128 >> i)
-		if zone == i {
-			m[i] -= 2 * ((m[i] + d - 2) / d)
-			return start, span
-		}
-		m[i] += 5 * ((m[i] + d) / d)
-		if i == 2 {
-			return start + uint32(zone-2)*span, span
-		}
-		start += span
+	// The three adaptation rates are powers of two. Keep each divisor
+	// constant so the hot entropy loop needs no variable division.
+	a := 1 + m[0]/16
+	if zone == 0 {
+		m[0] -= 2 * ((m[0] + 126) / 128)
+		return 0, a
 	}
-	panic("unreachable")
+	m[0] += 5 * ((m[0] + 128) / 128)
+	b := 1 + m[1]/16
+	if zone == 1 {
+		m[1] -= 2 * ((m[1] + 62) / 64)
+		return a, b
+	}
+	m[1] += 5 * ((m[1] + 64) / 64)
+	c := 1 + m[2]/16
+	if zone == 2 {
+		m[2] -= 2 * ((m[2] + 30) / 32)
+	} else {
+		m[2] += 5 * ((m[2] + 32) / 32)
+	}
+	return a + b + uint32(zone-2)*c, c
 }
 
 type entropy struct {
