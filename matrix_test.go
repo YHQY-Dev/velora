@@ -19,6 +19,8 @@ type matrixCase struct {
 }
 
 var matrix = []matrixCase{
+	{"CAF", "pcm_s16le", "caf", true}, {"CAFBE", "pcm_s16be", "caf", true},
+	{"TTA", "tta", "tta", true}, {"AU", "pcm_s16be", "au", true}, {"Wave64", "pcm_s16le", "w64", true},
 	{"WAVE", "pcm_s16le", "wav", true}, {"AIFF", "pcm_s16be", "aiff", true},
 	{"AIFF-C", "pcm_s16le", "aiff", true}, {"FLAC", "flac", "flac", true},
 	{"MP3", "libmp3lame", "mp3", false}, {"Vorbis", "libvorbis", "ogg", false},
@@ -52,6 +54,9 @@ func (c matrixCase) input(t testing.TB) (string, []byte) {
 		path = filepath.Join(dir, "luckynight.ape")
 	} else {
 		args := []string{"-f", "lavfi", "-i", "aevalsrc=0.3*sin(1234*t+130*t*t)|0.25*sin(2043*t):s=48000:d=2.56", "-c:a", c.encoder}
+		if c.encoder == "tta" {
+			args = append(args, "-sample_fmt", "s16")
+		}
 		if c.encoder == "wavpack" {
 			args = append(args, "-sample_fmt", "s16p")
 		}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 
 	"github.com/YHQY-Dev/velora"
@@ -17,7 +18,7 @@ func TestLongStream(t *testing.T) {
 	if os.Getenv("LONG_STREAM") != "1" || ff == "" {
 		t.Skip("set LONG_STREAM=1 and FFMPEG")
 	}
-	for _, tc := range []struct{ name, codec, format string }{{"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"OggFLAC", "flac", "ogg"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
+	for _, tc := range []struct{ name, codec, format string }{{"TTA", "tta", "tta"}, {"CAF", "pcm_s24le", "caf"}, {"Wave64", "pcm_s24le", "w64"}, {"AU", "pcm_s24be", "au"}, {"WAVE", "pcm_s24le", "wav"}, {"FLAC", "flac", "flac"}, {"OggFLAC", "flac", "ogg"}, {"MP3", "libmp3lame", "mp3"}, {"Vorbis", "libvorbis", "ogg"}, {"Opus", "libopus", "ogg"}, {"AAC", "aac", "adts"}, {"M4A", "aac", "ipod"}, {"ALAC", "alac", "ipod"}, {"WavPack", "wavpack", "wv"}, {"AIFF", "pcm_s24be", "aiff"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := t.TempDir() + "/long." + tc.format
 			args := []string{"-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(t*t*130+400*t)|0.25*sin(1043*t):s=48000:d=900", "-c:a", tc.codec}
@@ -70,6 +71,29 @@ func TestLongStream(t *testing.T) {
 			pos += n
 			if pos%width != 0 || pos/width < rate*899 || pos/width > rate*901 {
 				t.Fatal("bad total", pos, width)
+			}
+			if os.Getenv("VELORA_SOAK") == "1" {
+				// Reuse the live decoder across eight album-length passes. Compare
+				// retained heap after forced collections, not cumulative allocations.
+				var before, after runtime.MemStats
+				runtime.GC()
+				runtime.ReadMemStats(&before)
+				for pass := 2; pass <= 8; pass++ {
+					if e := s.SeekFrame(0); e != nil {
+						t.Fatal(pass, e)
+					}
+					if n, e := io.Copy(io.Discard, d); e != nil || n != pos {
+						t.Fatal(pass, n, e)
+					}
+				}
+				runtime.GC()
+				runtime.ReadMemStats(&after)
+				runtime.KeepAlive(d)
+				delta := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+				t.Logf("8 passes; retained heap delta %d bytes", delta)
+				if delta > 16<<20 {
+					t.Fatal("unexpected heap growth", delta)
+				}
 			}
 			// Discard every checkpoint to exercise the cold forward path too.
 			if _, e = f.Seek(0, io.SeekStart); e != nil {
