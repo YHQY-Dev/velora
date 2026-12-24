@@ -16,21 +16,44 @@ TEXT ·restoreNEON(SB), NOSPLIT, $0-49
  AND $3,R7,R9
  MOVW (R1)(R7<<2),R10
  MOVD (R0)(R7<<3),R11
+ // The first three vectors cover orders 5..16. Do not read past
+ // the supplied taps for smaller orders.
+ VLD1.P 16(R1),[V3.S4]
+ CMP $1,R8
+ BEQ sample
+ VLD1.P 16(R1),[V5.S4]
+ CMP $2,R8
+ BEQ sample
+ VLD1.P 16(R1),[V6.S4]
+ // Narrow four validated samples with UZP1. SMULL/SMULL2 start
+ // the two independent chains; subsequent groups use SMLAL/SMLAL2.
+#define SAMPLES VLD1.P 32(R12),[V1.D2,V2.D2]; WORD $0x4e821821
 sample:
  MOVD R0,R12
  MOVD R1,R13
- MOVD R8,R14
- VEOR V0.B16,V0.B16,V0.B16
- VEOR V4.B16,V4.B16,V4.B16
+ SAMPLES
+ WORD $0x0ea3c020
+ WORD $0x4ea3c024
+ CMP $1,R8
+ BEQ reduce
+ SAMPLES
+ WORD $0x0ea58020
+ WORD $0x4ea58024
+ CMP $2,R8
+ BEQ reduce
+ SAMPLES
+ WORD $0x0ea68020
+ WORD $0x4ea68024
+ SUBS $3,R8,R14
+ BEQ reduce
 group:
- VLD1.P 32(R12),[V1.D2,V2.D2]
- VLD1.P 16(R13),[V3.S4]
- // UZP1; independent SMLAL and SMLAL2 chains for low/high taps.
- WORD $0x4e821821
- WORD $0x0ea38020
- WORD $0x4ea38024
+ SAMPLES
+ VLD1.P 16(R13),[V7.S4]
+ WORD $0x0ea78020
+ WORD $0x4ea78024
  SUBS $1,R14
  BNE group
+reduce:
  VADD V4.D2,V0.D2,V0.D2
  VADDP V0.D2,V0.D2,V0.D2
  VMOV V0.D[0],R14
