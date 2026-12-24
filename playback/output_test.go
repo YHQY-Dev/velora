@@ -81,6 +81,24 @@ func TestDecimation(t *testing.T) {
 		}
 	}
 }
+func TestCappedPhaseStereo(t *testing.T) {
+	const rate, target = 48000, 44117
+	p := make([]float32, 2*rate)
+	for i := 0; i < rate; i++ {
+		p[2*i] = float32(math.Sin(2 * math.Pi * 11000 * float64(i) / rate))
+		p[2*i+1] = -p[2*i]
+	}
+	out := render(t, &samples{rate, 2, p}, target, nil)
+	if len(out) != 2*target {
+		t.Fatal(len(out))
+	}
+	for i := 100; i < target-100; i++ {
+		want := math.Sin(2 * math.Pi * 11000 * float64(i) / target)
+		if math.Abs(float64(out[2*i])-want) > 0.00002 || out[2*i] != -out[2*i+1] {
+			t.Fatal(i, want, out[2*i])
+		}
+	}
+}
 func TestMeter(t *testing.T) {
 	var peaks []Peak
 	m, e := NewMeter(48000, []float64{1, 0}, 4801, func(p Peak) { peaks = append(peaks, p) })

@@ -17,9 +17,11 @@ type Output struct {
 	src                   velora.FloatDecoder
 	in, out, rate, target int
 	mix                   []float64
+	diagonal              bool
+	gain                  float64
 	input                 []float32
 	ring                  []float64
-	taps                  []float64
+	taps, blend           []float64
 	radius, phases        int
 	filled, center, phase int64
 	pending               []float32
@@ -46,12 +48,10 @@ func New(src velora.FloatDecoder, rate int, matrix [][]float64, gain float64) (*
 	} else if len(matrix) == 0 {
 		return nil, ErrFormat
 	}
-	d.mix = make([]float64, n*d.out)
 	if matrix == nil {
-		for i := 0; i < n; i++ {
-			d.mix[i*n+i] = gain
-		}
+		d.diagonal, d.gain = true, gain
 	} else {
+		d.mix = make([]float64, n*d.out)
 		for i, row := range matrix {
 			if len(row) != n {
 				return nil, ErrFormat
@@ -95,6 +95,9 @@ func (d *Output) filter() {
 	d.radius = int(math.Ceil(64 / scale))
 	cut := 0.95 * scale
 	width := 2*d.radius + 1
+	if d.target/a > d.phases {
+		d.blend = make([]float64, width)
+	}
 	d.taps = make([]float64, width*(d.phases+1))
 	for i := 0; i <= d.phases; i++ {
 		row := d.taps[i*width : (i+1)*width]
@@ -143,6 +146,13 @@ func (d *Output) fill() {
 	}
 	for off := 0; off+d.in <= used; off += d.in {
 		dst := int(d.filled%int64(len(d.ring)/d.out)) * d.out
+		if d.diagonal {
+			for i, v := range d.input[off : off+d.in] {
+				d.ring[dst+i] = float64(v) * d.gain
+			}
+			d.filled++
+			continue
+		}
 		for ch := 0; ch < d.out; ch++ {
 			v := 0.0
 			for i, w := range d.mix[ch*d.in : (ch+1)*d.in] {
@@ -161,34 +171,58 @@ func (d *Output) next() error {
 		return d.terminal
 	}
 	width := 2*d.radius + 1
-	index := int((d.phase*int64(d.phases) + int64(d.target/2)) / int64(d.target))
+	phase := d.phase * int64(d.phases)
+	index := int(phase / int64(d.target))
 	row := d.taps[index*width : (index+1)*width]
+	// Interpolate capped phase tables instead of quantizing uncommon ratios.
+	if rem := phase % int64(d.target); rem != 0 {
+		frac := float64(rem) / float64(d.target)
+		next := d.taps[(index+1)*width : (index+2)*width]
+		for i, v := range row {
+			d.blend[i] = v + frac*(next[i]-v)
+		}
+		row = d.blend
+	}
 	first := d.center - int64(d.radius)
 	size := int64(len(d.ring) / d.out)
-	for ch := range d.frame {
-		v := 0.0
-		if first >= 0 && first+int64(width) <= d.filled {
-			// Interior windows wrap at most once. Avoid a division per tap.
-			pos := int(first%size)*d.out + ch
-			for _, w := range row {
-				v += d.ring[pos] * w
-				pos += d.out
-				if pos >= len(d.ring) {
-					pos = ch
-				}
-			}
-		} else {
-			for i, w := range row {
-				pos := first + int64(i)
-				if pos < 0 {
-					pos = 0
-				} else if pos >= d.filled {
-					pos = d.filled - 1
-				}
-				v += d.ring[int(pos%size)*d.out+ch] * w
+	if d.out == 2 && first >= 0 && first+int64(width) <= d.filled {
+		pos := int(first%size) * 2
+		var l, r float64
+		for _, w := range row {
+			l += w * d.ring[pos]
+			r += w * d.ring[pos+1]
+			pos += 2
+			if pos == len(d.ring) {
+				pos = 0
 			}
 		}
-		d.frame[ch] = float32(v)
+		d.frame[0], d.frame[1] = float32(l), float32(r)
+	} else {
+		for ch := range d.frame {
+			v := 0.0
+			if first >= 0 && first+int64(width) <= d.filled {
+				// Interior windows wrap at most once. Avoid a division per tap.
+				pos := int(first%size)*d.out + ch
+				for _, w := range row {
+					v += d.ring[pos] * w
+					pos += d.out
+					if pos >= len(d.ring) {
+						pos = ch
+					}
+				}
+			} else {
+				for i, w := range row {
+					pos := first + int64(i)
+					if pos < 0 {
+						pos = 0
+					} else if pos >= d.filled {
+						pos = d.filled - 1
+					}
+					v += d.ring[int(pos%size)*d.out+ch] * w
+				}
+			}
+			d.frame[ch] = float32(v)
+		}
 	}
 	d.phase += int64(d.rate)
 	d.center += d.phase / int64(d.target)
