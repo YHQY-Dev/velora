@@ -120,21 +120,38 @@ TEXT ·matrix(SB), NOSPLIT, $0-24
  VEOR V5.B16,V5.B16,V5.B16
  VEOR V6.B16,V6.B16,V6.B16
  VEOR V7.B16,V7.B16,V7.B16
+ // FMLA V0..7.2D, V16..23.2D, V8.2D.
+#define MATRIX_ROW \
+ VLD1.P 64(R0),[V16.D2,V17.D2,V18.D2,V19.D2]; \
+ VLD1.P 64(R0),[V20.D2,V21.D2,V22.D2,V23.D2]; \
+ WORD $0x4e68ce00; WORD $0x4e68ce21; \
+ WORD $0x4e68ce42; WORD $0x4e68ce63; \
+ WORD $0x4e68ce84; WORD $0x4e68cea5; \
+ WORD $0x4e68cec6; WORD $0x4e68cee7
+ MOVD $·even(SB),R6
+ CMP R0,R6
+ BNE rows
+ // even[15-i][k] = (-1)^k * even[i][k]. Each coefficient
+ // vector consumes the sum in its low lane and difference in its high.
+ ADD $120,R1,R6
+ MOVD $8,R5
+mirrored:
+ VLD1R.P 8(R1),[V8.D2]
+ VLD1R (R6),[V9.D2]
+ SUB $8,R6
+ WORD $0x4e69d50a // FADD V10.2D,V8.2D,V9.2D
+ WORD $0x4ee9d50b // FSUB V11.2D,V8.2D,V9.2D
+ VZIP1 V11.D2,V10.D2,V8.D2
+ MATRIX_ROW
+ SUBS $1,R5
+ BNE mirrored
+ B store
 rows:
  VLD1R.P 8(R1),[V8.D2]
- VLD1.P 64(R0),[V16.D2,V17.D2,V18.D2,V19.D2]
- VLD1.P 64(R0),[V20.D2,V21.D2,V22.D2,V23.D2]
- // FMLA V0..7.2D, V16..23.2D, V8.2D.
- WORD $0x4e68ce00
- WORD $0x4e68ce21
- WORD $0x4e68ce42
- WORD $0x4e68ce63
- WORD $0x4e68ce84
- WORD $0x4e68cea5
- WORD $0x4e68cec6
- WORD $0x4e68cee7
+ MATRIX_ROW
  SUBS $1,R5
  BNE rows
+store:
  VST1.P [V0.D2,V1.D2,V2.D2,V3.D2],64(R2)
  VST1 [V4.D2,V5.D2,V6.D2,V7.D2],(R2)
  RET

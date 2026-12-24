@@ -6,6 +6,21 @@ import (
 	"testing"
 )
 
+func TestMatrixRows(t *testing.T) {
+	for _, m := range []*[16][16]float64{&even, &odd} {
+		for i := range m {
+			var x, got [16]float64
+			x[i] = 1
+			matrix(m, &x, &got)
+			for k, v := range got {
+				if math.Abs(v-m[i][k]) > 1e-13 {
+					t.Fatalf("row %d column %d: %g want %g", i, k, v, m[i][k])
+				}
+			}
+		}
+	}
+}
+
 func TestKernels(t *testing.T) {
 	rng := rand.New(rand.NewSource(87))
 	var h [16][64]float64
