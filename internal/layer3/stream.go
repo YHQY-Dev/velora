@@ -13,6 +13,7 @@ var ErrRange = errors.New("velora: MP3 sample frame out of range")
 type Reader struct {
 	frameHeader
 	filters       []filter
+	workspace     any
 	storage       [511 + 1441]byte
 	saved         int
 	pcm           []byte
@@ -51,6 +52,10 @@ func OpenFloat(src io.Reader) (*Reader, error) {
 // Delay the channel histories and output until the first synthesized frame.
 // load rejects changes of channel count or rate for subsequent frames.
 func (r *Reader) initSynthesis() {
+	if r.index == nil && !r.floating {
+		r.acquirePCM()
+		return
+	}
 	r.filters = make([]filter, r.Channels)
 	n := r.granules * 576 * r.Channels
 	if r.floating {
@@ -69,8 +74,32 @@ func (r *Reader) start(src io.Reader) (*Reader, error) {
 	}
 	return r, nil
 }
+
+// Like io.ReadFull, but a stalled pipe must not spin indefinitely.
+func readBlock(src io.Reader, p []byte) error {
+	for used, idle := 0, 0; used < len(p); {
+		n, err := src.Read(p[used:])
+		used += n
+		if used == len(p) {
+			return nil
+		}
+		if err != nil {
+			if used != 0 && err == io.EOF {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		if n > 0 {
+			idle = 0
+		} else if idle++; idle >= 100 {
+			return io.ErrNoProgress
+		}
+	}
+	return nil
+}
+
 func full(src io.Reader, p []byte) error {
-	_, err := io.ReadFull(src, p)
+	err := readBlock(src, p)
 	if err == io.EOF {
 		return io.ErrUnexpectedEOF
 	}
@@ -91,7 +120,7 @@ func Inspect(src io.Reader) (rate, channels int, frames, average int64, err erro
 }
 func (r *frameHeader) load(first bool) error {
 	h := r.header[:]
-	if _, err := io.ReadFull(r.src, h[:4]); err != nil {
+	if err := readBlock(r.src, h[:4]); err != nil {
 		if first && err == io.EOF {
 			return io.ErrUnexpectedEOF
 		}
@@ -205,6 +234,9 @@ func (r *Reader) Read(dst []byte) (int, error) {
 		r.err = r.next()
 	}
 	if r.err != nil {
+		if r.workspace != nil {
+			r.releasePCM()
+		}
 		return 0, r.err
 	}
 	n := copy(dst, r.ready)

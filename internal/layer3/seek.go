@@ -118,6 +118,11 @@ func (r *Reader) SeekFrame(frame int64) error {
 		}
 		return nil
 	}
+	// Short forward scrubs already have valid overlap and reservoir
+	// state. Continuing costs at most the two granules of a cold preroll.
+	if r.bufferedFrame && r.err == nil && target > r.position && target-r.position <= 1152 {
+		return r.decodeTo(target)
+	}
 	r.bufferedFrame = false
 	s := r.index
 	i := sort.Search(s.count, func(i int) bool { return s.at(i).position > target-1152 }) - 1
@@ -161,6 +166,10 @@ func (r *Reader) SeekFrame(frame int64) error {
 		r.position += span
 		r.size = 0
 	}
+	return r.decodeTo(target)
+}
+
+func (r *Reader) decodeTo(target int64) error {
 	for r.position < target {
 		if err := r.next(); err != nil {
 			r.err = err
