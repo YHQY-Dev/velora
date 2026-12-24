@@ -1,6 +1,6 @@
 # Audio decoder measurements
 
-See [v1.3.0 development measurements](v1.3.0.md#measurements) for the current comparison and its limitations.
+See [v1.3.0 measurements](v1.3.0.md#measurements) for the local comparison and [native Linux results](v1.3.0.md#native-linux-results) for amd64 and arm64, including where the scalar path was faster.
 
 ## v1.2.0 vs v1.1.0
 
