@@ -27,4 +27,4 @@ func decode(src io.Reader, dst io.Writer) error {
 
 `d.Format()` describes the output bytes. `d.Info()` reports the sample rate, channel layout and playable frame count. Use `OpenFloat32` for floating-point samples. The caller owns the input.
 
-[API](docs/api.md) · [Scope](docs/architecture.md) · [Releases](docs/release/) · [Licensing and distribution](docs/licenses.md)
+[API](docs/api.md) · [Scope](docs/architecture.md) · [Releases](docs/release/) · [Licensing and distribution](THIRD_PARTY_NOTICES.md)

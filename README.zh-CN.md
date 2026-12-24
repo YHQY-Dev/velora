@@ -27,4 +27,4 @@ func decode(src io.Reader, dst io.Writer) error {
 
 `d.Format()` 描述输出字节格式，`d.Info()` 提供采样率、声道布局和有效帧数。需要浮点采样时使用 `OpenFloat32`。输入由调用方关闭。
 
-[API](docs/api.md) · [项目边界](docs/architecture.md) · [版本记录](docs/release/) · [许可证与分发](docs/licenses.md)
+[API](docs/api.md) · [项目边界](docs/architecture.md) · [版本记录](docs/release/) · [许可证与分发](THIRD_PARTY_NOTICES.md)
