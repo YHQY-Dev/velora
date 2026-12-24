@@ -75,7 +75,9 @@ type band struct {
 }
 type channel struct {
 	layout
-	info    [8][52]band
+	filter Filter
+	// One long group (6-bit count) or up to eight short groups (4-bit counts).
+	info    [8 * 15]band
 	filters [8][3]prediction
 	spec    [1024]float64
 }
@@ -102,7 +104,7 @@ func (c *channel) sections(b *bits, gain int) {
 				return
 			}
 			for j := 0; j < n; j++ {
-				c.info[g][k] = band{book: id}
+				c.info[g*15+k] = band{book: id}
 				k++
 			}
 		}
@@ -110,7 +112,7 @@ func (c *channel) sections(b *bits, gain int) {
 	noise, intensity, first := gain-90, 0, true
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
-			p := &c.info[g][k]
+			p := &c.info[g*15+k]
 			exp := 0
 			switch p.book {
 			case 0:
@@ -209,7 +211,7 @@ func (c *channel) parse(b *bits, rate int, common *layout, quant *[1024]int16) {
 	offset := 0
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
-			id := c.info[g][k].book
+			id := c.info[g*15+k].book
 			if id == 0 || id >= 13 {
 				continue
 			}
@@ -243,7 +245,7 @@ func (c *channel) advanceNoise(seed *uint32) {
 	n := 0
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
-			if c.info[g][k].book == 13 {
+			if c.info[g*15+k].book == 13 {
 				n += c.lengths[g] * (c.bands[k+1] - c.bands[k])
 			}
 		}
@@ -262,7 +264,7 @@ func (c *channel) reconstruct(seed *uint32, quant *[1024]int16) {
 	offset := 0
 	for g := 0; g < c.groups; g++ {
 		for k := 0; k < c.max; k++ {
-			p := c.info[g][k]
+			p := c.info[g*15+k]
 			for w := 0; w < c.lengths[g]; w++ {
 				base := offset + w*128
 				lo, hi := base+c.bands[k], base+c.bands[k+1]

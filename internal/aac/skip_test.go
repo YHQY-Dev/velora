@@ -10,7 +10,7 @@ func TestNoiseJump(t *testing.T) {
 	for mask := 0; mask < 64; mask++ {
 		for g := 0; g < 2; g++ {
 			for k := 0; k < 3; k++ {
-				c.info[g][k].book = 13 * ((mask >> (3*g + k)) & 1)
+				c.info[g*15+k].book = 13 * ((mask >> (3*g + k)) & 1)
 			}
 		}
 		got, want := uint32(0x1f2e3d4c), uint32(0x1f2e3d4c)

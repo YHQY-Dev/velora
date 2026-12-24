@@ -19,10 +19,8 @@ type Decoder struct {
 	priorSeed      uint32
 	last           []byte
 	quant          [1024]int16 // magnitude ≤ 8191 before pulse adjustment
-	pair           [2]channel
 	ch             []channel
 	work           synthesis
-	filter         []Filter
 	ext            *he.Decoder
 	started        bool
 	Downsampled    bool
@@ -36,14 +34,10 @@ func New(rate, channels int) (*Decoder, error) {
 	}
 	d := &Decoder{rate: rate, count: channels, seed: 0x1f2e3d4c}
 	// Channels render serially. Overlap is private, FFT scratch is reusable.
-	d.ch = d.pair[:]
-	if channels > 2 {
-		d.ch = make([]channel, channels)
-	}
-	d.filter = make([]Filter, channels)
+	d.ch = make([]channel, channels)
 	d.work.init()
-	for i := range d.filter {
-		d.filter[i].synthesis = &d.work
+	for i := range d.ch {
+		d.ch[i].filter.synthesis = &d.work
 	}
 	return d, nil
 }
@@ -55,8 +49,8 @@ func (d *Decoder) Reset() {
 	d.ext = nil
 	d.started = false
 	d.last = nil
-	for i := range d.filter {
-		f := &d.filter[i]
+	for i := range d.ch {
+		f := &d.ch[i].filter
 		f.prev = 0
 		f.overlap = [1024]float64{}
 	}
@@ -74,16 +68,16 @@ func (d *Decoder) Checkpoint() func() {
 	ext := d.ext.Clone()
 	prev := make([]int, d.count)
 	overlap := make([][1024]float64, d.count)
-	for i := range d.filter {
-		f := &d.filter[i]
+	for i := range d.ch {
+		f := &d.ch[i].filter
 		prev[i], overlap[i] = f.prev, f.overlap
 	}
 	return func() {
 		d.seed = seed
 		d.ext = ext.Clone()
 		d.last = nil
-		for i := range d.filter {
-			f := &d.filter[i]
+		for i := range d.ch {
+			f := &d.ch[i].filter
 			f.prev, f.overlap = prev[i], overlap[i]
 		}
 	}
@@ -104,9 +98,13 @@ func (d *Decoder) Output(dst []byte, floating bool) error {
 	for j := 0; j < d.count; j++ {
 		c := &d.ch[j]
 		c.predict()
-		d.filter[j].Render(&c.spec, c.seq, c.shape, &c.spec)
+		c.filter.Render(&c.spec, c.seq, c.shape, &c.spec)
 	}
-	left, right := d.ch[0].spec[:], d.ch[1].spec[:]
+	left := d.ch[0].spec[:]
+	var right []float64
+	if d.count > 1 {
+		right = d.ch[1].spec[:]
+	}
 	if d.ext != nil {
 		if err := d.ext.Render(left, right, dst, floating, d.Downsampled); err != nil {
 			return ErrInvalid

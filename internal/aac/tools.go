@@ -90,7 +90,7 @@ func stereo(a, b *channel, ms *mask) {
 	for g := 0; g < a.groups; g++ {
 		for w := 0; w < a.lengths[g]; w++ {
 			for k := 0; k < a.max; k++ {
-				l, r := a.info[g][k], b.info[g][k]
+				l, r := a.info[g*15+k], b.info[g*15+k]
 				lo, hi := base+a.bands[k], base+a.bands[k+1]
 				switch {
 				case r.book >= 14:
