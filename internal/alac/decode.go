@@ -1,7 +1,8 @@
-// Package alac reconstructs mono and stereo Apple Lossless access units.
+// Package alac reconstructs Apple Lossless access units.
 package alac
 
 import (
+	"encoding/binary"
 	"github.com/YHQY-Dev/velora/internal/fault"
 	"github.com/YHQY-Dev/velora/packets"
 	"math/bits"
@@ -21,6 +22,12 @@ func (b *cursor) get(n int) int64 {
 		b.bad = true
 		return 0
 	}
+	// A 33-bit residual fits in one unaligned word at any bit offset.
+	if i := b.bit >> 3; len(b.p)-i >= 8 {
+		word := binary.BigEndian.Uint64(b.p[i:]) << uint(b.bit&7)
+		b.bit += n
+		return int64(word >> uint(64-n))
+	}
 	var x uint64
 	for n > 0 {
 		m := 8 - b.bit%8
@@ -36,8 +43,20 @@ func (b *cursor) get(n int) int64 {
 func signed(x int64, n int) int64 { return x << (64 - n) >> (64 - n) }
 func (b *cursor) rice(k, width int) int64 {
 	q := int64(0)
-	for q < 9 && b.get(1) != 0 {
-		q++
+	// Nine consecutive ones denote an escape, without a terminator.
+	if i := b.bit >> 3; len(b.p)-i >= 2 {
+		word := binary.BigEndian.Uint16(b.p[i:]) << uint(b.bit&7)
+		q = int64(bits.LeadingZeros16(^word))
+		if q >= 9 {
+			q = 9
+			b.bit += 9
+		} else {
+			b.bit += int(q) + 1
+		}
+	} else {
+		for q < 9 && b.get(1) != 0 {
+			q++
+		}
 	}
 	if q == 9 {
 		return b.get(width)
