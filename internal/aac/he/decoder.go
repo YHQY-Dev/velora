@@ -1,7 +1,7 @@
 // Package he extends a mono or stereo AAC-LC core with SBR and PS.
 package he
 
-import "github.com/YHQY-Dev/velora/internal/pcm"
+import "github.com/YHQY-Dev/velora/v2/internal/pcm"
 
 func min(x, y int) int {
 	if x < y {

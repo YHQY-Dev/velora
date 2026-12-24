@@ -2,12 +2,12 @@ package aac
 
 import (
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"math"
 
-	"github.com/YHQY-Dev/velora/internal/aac/he"
-	"github.com/YHQY-Dev/velora/internal/aac/pce"
-	"github.com/YHQY-Dev/velora/internal/pcm"
+	"github.com/YHQY-Dev/velora/v2/internal/aac/he"
+	"github.com/YHQY-Dev/velora/v2/internal/aac/pce"
+	"github.com/YHQY-Dev/velora/v2/internal/pcm"
 )
 
 var ErrInvalid = fault.Invalid("velora: malformed AAC access unit")

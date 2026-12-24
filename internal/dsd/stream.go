@@ -3,7 +3,7 @@ package dsd
 
 import (
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"io"
 	"math/bits"
 )

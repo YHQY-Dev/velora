@@ -1,7 +1,7 @@
 package velora
 
 import (
-	"github.com/YHQY-Dev/velora/internal/tak"
+	"github.com/YHQY-Dev/velora/v2/internal/tak"
 	"io"
 )
 

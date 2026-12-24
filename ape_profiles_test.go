@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v "github.com/YHQY-Dev/velora"
+	v "github.com/YHQY-Dev/velora/v2"
 )
 
 // Expand the independent residuals in tinyAPE to signed 24-bit samples and

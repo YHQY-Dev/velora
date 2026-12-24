@@ -3,8 +3,8 @@ package velora
 import (
 	"io"
 
-	"github.com/YHQY-Dev/velora/internal/aac"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/internal/aac"
+	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
 var ErrInvalidAAC = aac.ErrInvalid

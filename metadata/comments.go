@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora/internal/ogg"
+	"github.com/YHQY-Dev/velora/v2/internal/ogg"
 	"io"
 	"strings"
 )

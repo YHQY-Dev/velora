@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 // RFC 9639 Appendix D.1–D.3, https://www.rfc-editor.org/rfc/rfc9639#appendix-D.

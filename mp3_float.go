@@ -1,7 +1,7 @@
 package velora
 
 import (
-	"github.com/YHQY-Dev/velora/internal/layer3"
+	"github.com/YHQY-Dev/velora/v2/internal/layer3"
 	"io"
 )
 

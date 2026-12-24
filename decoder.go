@@ -4,8 +4,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/YHQY-Dev/velora/internal/flac"
-	"github.com/YHQY-Dev/velora/internal/layer3"
+	"github.com/YHQY-Dev/velora/v2/internal/flac"
+	"github.com/YHQY-Dev/velora/v2/internal/layer3"
 )
 
 var (

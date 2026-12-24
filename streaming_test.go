@@ -10,7 +10,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 // The wrapper deliberately hides ReaderAt, Seeker and WriterTo.

@@ -4,7 +4,7 @@ import (
 	"io"
 	"math"
 
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
 type seekAAC struct {

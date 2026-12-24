@@ -3,8 +3,8 @@ package alac
 
 import (
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora/internal/fault"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/packets"
 	"math/bits"
 )
 

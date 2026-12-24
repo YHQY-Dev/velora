@@ -1,4 +1,4 @@
-module github.com/YHQY-Dev/velora
+module github.com/YHQY-Dev/velora/v2
 
 go 1.20
 

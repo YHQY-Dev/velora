@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	v "github.com/YHQY-Dev/velora"
+	v "github.com/YHQY-Dev/velora/v2"
 	"io"
 	"testing"
 	"testing/iotest"

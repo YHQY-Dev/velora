@@ -3,7 +3,7 @@ package velora
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora/internal/ogg"
+	"github.com/YHQY-Dev/velora/v2/internal/ogg"
 )
 
 // Mapping 1.0 removes only the nine-byte identification prefix. Preserve

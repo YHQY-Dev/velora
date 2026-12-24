@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 func checkWV16(t *testing.T, source, encoded string) {

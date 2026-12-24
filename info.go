@@ -2,8 +2,8 @@ package velora
 
 import (
 	"errors"
-	"github.com/YHQY-Dev/velora/internal/fault"
-	"github.com/YHQY-Dev/velora/internal/opus"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/internal/opus"
 	"io"
 	"time"
 )

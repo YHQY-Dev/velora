@@ -3,7 +3,7 @@ package velora_test
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 	"io"
 	"os"
 	"os/exec"

@@ -1,8 +1,8 @@
 package velora
 
 import (
-	"github.com/YHQY-Dev/velora/internal/alac"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/internal/alac"
+	"github.com/YHQY-Dev/velora/v2/packets"
 	"io"
 )
 

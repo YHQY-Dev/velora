@@ -1,7 +1,7 @@
 // Adapted from WaxFlow 85d6ebe84bccab9179386fec0943368bcfe60c88; see NOTICE.
 package musepack
 
-import "github.com/YHQY-Dev/velora/internal/fault"
+import "github.com/YHQY-Dev/velora/v2/internal/fault"
 
 // frameState is everything a frame's bitstream fills in and everything the
 // next frame reads back: the per-band resolutions and scalefactors, the

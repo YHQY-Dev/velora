@@ -1,7 +1,7 @@
 package packets
 
 import (
-	"github.com/YHQY-Dev/velora/internal/aac/pce"
+	"github.com/YHQY-Dev/velora/v2/internal/aac/pce"
 	"io"
 )
 

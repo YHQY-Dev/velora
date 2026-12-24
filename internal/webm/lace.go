@@ -1,6 +1,6 @@
 package webm
 
-import "github.com/YHQY-Dev/velora/internal/ogg"
+import "github.com/YHQY-Dev/velora/v2/internal/ogg"
 
 // Frame data aliases the current block. Checkpoints are only taken at block
 // boundaries, so decoder snapshots never retain a potentially large payload.

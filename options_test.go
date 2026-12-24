@@ -2,7 +2,7 @@ package velora_test
 
 import (
 	"bytes"
-	v "github.com/YHQY-Dev/velora"
+	v "github.com/YHQY-Dev/velora/v2"
 	"io"
 	"testing"
 )

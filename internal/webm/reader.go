@@ -3,8 +3,8 @@
 package webm
 
 import (
-	"github.com/YHQY-Dev/velora/internal/fault"
-	"github.com/YHQY-Dev/velora/internal/ogg"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/internal/ogg"
 	"io"
 	"math/bits"
 )

@@ -2,7 +2,7 @@ package alac
 
 import (
 	"bytes"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/packets"
 	"testing"
 )
 

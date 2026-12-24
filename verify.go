@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/YHQY-Dev/velora/internal/flac"
+	"github.com/YHQY-Dev/velora/v2/internal/flac"
 )
 
 var (

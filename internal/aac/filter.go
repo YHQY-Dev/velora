@@ -4,7 +4,7 @@ package aac
 import (
 	"math"
 
-	"github.com/YHQY-Dev/velora/internal/mdct"
+	"github.com/YHQY-Dev/velora/v2/internal/mdct"
 )
 
 // Sequence is the two-bit window_sequence from individual_channel_stream.

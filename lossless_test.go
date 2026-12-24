@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v "github.com/YHQY-Dev/velora"
+	v "github.com/YHQY-Dev/velora/v2"
 )
 
 func TestLosslessFiles(t *testing.T) {

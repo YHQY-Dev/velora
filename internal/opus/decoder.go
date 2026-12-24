@@ -2,9 +2,9 @@ package opus
 
 import (
 	"encoding/binary"
-	"github.com/YHQY-Dev/velora/internal/mdct"
-	"github.com/YHQY-Dev/velora/internal/pcm"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/internal/mdct"
+	"github.com/YHQY-Dev/velora/v2/internal/pcm"
+	"github.com/YHQY-Dev/velora/v2/packets"
 	"math"
 )
 

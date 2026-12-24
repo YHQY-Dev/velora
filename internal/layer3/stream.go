@@ -2,7 +2,7 @@ package layer3
 
 import (
 	"errors"
-	"github.com/YHQY-Dev/velora/internal/fault"
+	"github.com/YHQY-Dev/velora/v2/internal/fault"
 	"io"
 )
 

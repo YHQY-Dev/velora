@@ -5,10 +5,10 @@ import (
 	"io"
 	"math"
 
-	"github.com/YHQY-Dev/velora/internal/mdct"
-	"github.com/YHQY-Dev/velora/internal/ogg"
-	"github.com/YHQY-Dev/velora/internal/pcm"
-	"github.com/YHQY-Dev/velora/internal/webm"
+	"github.com/YHQY-Dev/velora/v2/internal/mdct"
+	"github.com/YHQY-Dev/velora/v2/internal/ogg"
+	"github.com/YHQY-Dev/velora/v2/internal/pcm"
+	"github.com/YHQY-Dev/velora/v2/internal/webm"
 )
 
 type Decoder struct {

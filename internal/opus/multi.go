@@ -1,6 +1,6 @@
 package opus
 
-import "github.com/YHQY-Dev/velora/packets"
+import "github.com/YHQY-Dev/velora/v2/packets"
 
 // Multi keeps an independent prediction and overlap history per substream.
 type Multi struct {

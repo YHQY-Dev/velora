@@ -1,10 +1,10 @@
 package velora
 
 import (
-	"github.com/YHQY-Dev/velora/internal/opus"
-	"github.com/YHQY-Dev/velora/internal/vorbis"
-	"github.com/YHQY-Dev/velora/internal/webm"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/internal/opus"
+	"github.com/YHQY-Dev/velora/v2/internal/vorbis"
+	"github.com/YHQY-Dev/velora/v2/internal/webm"
+	"github.com/YHQY-Dev/velora/v2/packets"
 	"io"
 )
 

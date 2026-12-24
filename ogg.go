@@ -4,10 +4,10 @@ import (
 	"io"
 	"math"
 
-	"github.com/YHQY-Dev/velora/internal/ogg"
-	"github.com/YHQY-Dev/velora/internal/opus"
-	"github.com/YHQY-Dev/velora/internal/vorbis"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/internal/ogg"
+	"github.com/YHQY-Dev/velora/v2/internal/opus"
+	"github.com/YHQY-Dev/velora/v2/internal/vorbis"
+	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
 var (

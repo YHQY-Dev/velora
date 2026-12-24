@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
 // The .bit record header contains big-endian packet size and final entropy

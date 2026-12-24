@@ -11,8 +11,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/YHQY-Dev/velora"
-	"github.com/YHQY-Dev/velora/packets"
+	"github.com/YHQY-Dev/velora/v2"
+	"github.com/YHQY-Dev/velora/v2/packets"
 )
 
 // Use bit-at-a-time CRC here, independent of the reader's table.

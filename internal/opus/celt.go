@@ -1,7 +1,7 @@
 package opus
 
 import (
-	"github.com/YHQY-Dev/velora/internal/mdct"
+	"github.com/YHQY-Dev/velora/v2/internal/mdct"
 	"math"
 )
 

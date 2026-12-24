@@ -1,7 +1,7 @@
 // Package ape decodes independently coded Monkey's Audio 3.99 frames.
 package ape
 
-import "github.com/YHQY-Dev/velora/internal/fault"
+import "github.com/YHQY-Dev/velora/v2/internal/fault"
 
 var invalid = fault.Invalid("velora: corrupt Monkey's Audio frame")
 var unsupported = fault.Feature("velora: unsupported Monkey's Audio format")

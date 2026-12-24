@@ -1,7 +1,7 @@
 package velora
 
 import (
-	"github.com/YHQY-Dev/velora/internal/dsd"
+	"github.com/YHQY-Dev/velora/v2/internal/dsd"
 	"io"
 )
 

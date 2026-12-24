@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/YHQY-Dev/velora"
+	"github.com/YHQY-Dev/velora/v2"
 )
 
 // TestLongStream uses a generated seekable file and its uninterrupted
