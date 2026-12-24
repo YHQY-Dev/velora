@@ -13,7 +13,7 @@ type Metadata struct {
 
 // Frame counts are hints, never allocation sizes. Only a valid encoder
 // extension with a known end permits trimming on a non-seekable stream.
-func (r *Reader) metadata() bool {
+func (r *frameHeader) metadata() bool {
 	p := r.packet[:r.size-4]
 	u32 := binary.BigEndian.Uint32
 	if len(p) >= 50 && string(p[32:36]) == "VBRI" && binary.BigEndian.Uint16(p[36:]) == 1 {

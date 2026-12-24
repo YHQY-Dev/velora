@@ -11,23 +11,29 @@ var ErrUnsupported = fault.Feature("velora: unsupported MP3 feature")
 var ErrRange = errors.New("velora: MP3 sample frame out of range")
 
 type Reader struct {
-	filters                    [2]filter
+	frameHeader
+	filters  [2]filter
+	storage  [511 + 1441]byte
+	saved    int
+	pcm      [4608]byte
+	ready    []byte
+	floats   *[2304]float32
+	pending  []float32
+	err      error
+	position int64
+	index    *seekIndex
+}
+
+// Keep the first-frame parser independent of synthesis state.
+type frameHeader struct {
 	src                        io.Reader
 	Rate, Channels             int
 	table                      *bands
 	mode, size, side, granules int
 	header                     [10]byte
 	packet                     [1441]byte
-	storage                    [511 + 1441]byte
-	saved                      int
-	pcm                        [4608]byte
-	ready                      []byte
-	floats                     *[2304]float32
-	pending                    []float32
-	err                        error
 	Info                       Metadata
-	skip, stop, position       int64
-	index                      *seekIndex
+	skip, stop                 int64
 }
 
 func Open(src io.Reader) (*Reader, error) {
@@ -62,7 +68,19 @@ func full(src io.Reader, p []byte) error {
 	return err
 }
 
-func (r *Reader) load(first bool) error {
+func Inspect(src io.Reader) (rate, channels int, frames, average int64, err error) {
+	h := frameHeader{src: src}
+	if e := h.load(true); e != nil {
+		return 0, 0, 0, 0, e
+	}
+	h.metadata()
+	m := h.Info
+	if m.Bytes != 0 && m.Frames != 0 {
+		average = int64(m.Bytes) * 8 * int64(h.Rate) / (int64(m.Frames) * int64(h.granules*576))
+	}
+	return h.Rate, h.Channels, h.TotalFrames(), average, nil
+}
+func (r *frameHeader) load(first bool) error {
 	h := r.header[:]
 	if _, err := io.ReadFull(r.src, h[:4]); err != nil {
 		if first && err == io.EOF {

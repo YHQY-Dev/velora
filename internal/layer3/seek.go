@@ -12,7 +12,7 @@ type point struct {
 	reservoir        [511]byte
 }
 
-func (r *Reader) TotalFrames() int64 {
+func (r *frameHeader) TotalFrames() int64 {
 	if r.stop <= 0 {
 		return -1
 	}

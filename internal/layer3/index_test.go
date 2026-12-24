@@ -3,7 +3,7 @@ package layer3
 import "testing"
 
 func TestBoundedReservoirIndex(t *testing.T) {
-	r := Reader{granules: 2, size: 100, saved: 1}
+	r := Reader{frameHeader: frameHeader{granules: 2, size: 100}, saved: 1}
 	r.EnableSeek(nil, 100)
 	for i := int64(0); i < 50000; i++ {
 		r.position = i * 1152
