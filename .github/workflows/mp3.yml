@@ -32,20 +32,23 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg wavpack
       - name: Reference vectors and all-format benchmarks
         working-directory: candidate
         shell: bash
         env:
           VELORA_VECTORS: ${{ runner.temp }}/vectors
         run: |
+          WAVPACK=wavpack go test -run '^(TestWavPackPresets|TestHybrid|TestWavPackFloat)$' -count=1 .
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
           go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 . | tee ../results/matrix.txt
           go test -tags purego -run '^(TestCELLAR|TestCodecMatrix)$' -count=1 .
           go test -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap.txt
           go test -tags purego -cpu=1 -run '^TestOverlap$' -bench '^BenchmarkOverlap$' -count=3 ./internal/mdct | tee ../results/overlap-scalar.txt
-          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^WavPack$' -count=1 .
+          go test -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo.txt
+          go test -tags purego -cpu=1 -run '^TestFloatStereo$' -bench '^BenchmarkFloatStereo$' -count=3 ./internal/pcm | tee ../results/float-stereo-scalar.txt
+          LONG_STREAM=1 go test -timeout=10m -run '^TestLongStream$/^(WavPack|TTA|Opus|M4A)$' -count=1 .
       - name: Native and scalar checks
         working-directory: candidate
         run: |
@@ -63,6 +66,7 @@ jobs:
           go test . -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
           go test . -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2
           go test ./metadata -run '^$' -fuzz '^FuzzRead$' -fuzztime=15s -parallel=2
+          go test ./internal/webm -run '^$' -fuzz '^FuzzLace$' -fuzztime=15s -parallel=2
       - name: Concurrent stream race checks
         working-directory: candidate
         # Only Go's race detector requires the native toolchain.
