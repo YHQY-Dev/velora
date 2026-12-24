@@ -101,7 +101,7 @@ func detect(src io.Reader, o options) (Decoder, error) {
 		return openOgg(input, s, pos-4)
 	case "FORM":
 		return openAIFF(input, original)
-	case "RIFF":
+	case "RIFF", "RF64":
 		return openWAVE(input, original)
 	case "fLaC":
 		return openFLAC(input, original)
@@ -190,7 +190,7 @@ type flacStream struct{ r *flac.Reader }
 
 func (s flacStream) Read(p []byte) (int, error) { return s.r.Read(p) }
 func (s flacStream) Format() PCMFormat {
-	return PCMFormat{SampleRate: s.r.Rate, Channels: s.r.Channels, BitsPerSample: s.r.Depth}
+	return PCMFormat{SampleRate: s.r.Rate, Channels: s.r.Channels, BitsPerSample: s.r.Bytes() * 8}
 }
 
 // OpenFLAC opens a native, fixed-format FLAC stream. Each frame is checked

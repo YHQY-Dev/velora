@@ -25,6 +25,7 @@ type Reader struct {
 	terminal               error
 	Digest                 [16]byte
 	index                  *seekIndex
+	raw                    bool
 }
 
 func truncated(err error) error {
@@ -62,7 +63,7 @@ func Open(src io.Reader) (*Reader, error) {
 	if r.minBlock < 16 || r.maxBlock < r.minBlock || r.Depth < 4 {
 		return nil, ErrInvalid
 	}
-	if r.Depth%8 != 0 || r.Rate == 0 {
+	if r.Rate == 0 {
 		return nil, ErrUnsupported
 	}
 	skip := &meta.skip
@@ -127,7 +128,7 @@ func (r *Reader) next() error {
 	}
 	if r.samples == nil {
 		r.samples = make([]int64, r.maxBlock*r.Channels)
-		r.pcm = make([]byte, len(r.samples)*(r.Depth/8))
+		r.pcm = make([]byte, len(r.samples)*r.Bytes())
 	}
 	for c := 0; c < r.Channels; c++ {
 		width := r.Depth
@@ -157,13 +158,18 @@ func (r *Reader) next() error {
 	r.decoded += uint64(n)
 	r.frames++
 	r.short = n < r.minBlock || (!r.variable && n < r.maxBlock)
-	r.pending = r.pcm[:n*r.Channels*(r.Depth/8)]
+	r.pending = r.pcm[:n*r.Channels*r.Bytes()]
 	return nil
 }
 
+// Bytes is the byte-aligned output sample width. The FLAC digest uses
+// sign-extended samples, whereas public PCM is left-aligned.
+func (r *Reader) Bytes() int  { return (r.Depth + 7) / 8 }
+func (r *Reader) DigestMode() { r.raw = true }
+
 func (r *Reader) interleave(n, layout int) error {
 	start := 0
-	if r.Channels == 2 {
+	if r.Channels == 2 && r.Depth%8 == 0 && !(r.raw && r.Depth == 8) {
 		var err error
 		start, err = packStereo(r.pcm, r.samples[:n], r.samples[n:2*n], r.Depth, layout)
 		if err != nil {
@@ -183,15 +189,18 @@ func (r *Reader) interleave(n, layout int) error {
 			r.samples[i], r.samples[n+i] = right+b, right
 		}
 	}
-	pos := start * r.Channels * (r.Depth / 8)
+	pos := start * r.Channels * r.Bytes()
 	for i := start; i < n; i++ {
 		for c := 0; c < r.Channels; c++ {
 			v := r.samples[c*n+i]
 			if !fits(v, r.Depth) {
 				return ErrInvalid
 			}
-			if r.Depth == 8 {
-				v += 128
+			if !r.raw {
+				v <<= r.Bytes()*8 - r.Depth
+				if r.Bytes() == 1 {
+					v += 128
+				}
 			}
 			for shift := 0; shift < r.Depth; shift += 8 {
 				r.pcm[pos] = byte(v >> shift)

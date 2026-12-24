@@ -18,12 +18,16 @@ type waveReader struct {
 	frames int64
 	format PCMFormat
 	data   io.LimitedReader
+	fp     *waveFloat
 }
 
 func (r *waveReader) Format() PCMFormat { return r.format }
 
 // Read returns raw PCM bytes. A short source ends with io.ErrUnexpectedEOF.
 func (r *waveReader) Read(p []byte) (int, error) {
+	if r.fp != nil {
+		return r.fp.read(&r.data, p)
+	}
 	n, err := r.data.Read(p)
 	if err == io.EOF && r.data.N > 0 {
 		err = io.ErrUnexpectedEOF
@@ -31,7 +35,8 @@ func (r *waveReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// OpenWAVE accepts RIFF/WAVE streams with 8, 16, 24 or 32-bit integer PCM.
+// OpenWAVE accepts RIFF and RF64. IEEE float input is returned as saturated
+// signed 32-bit PCM. Use OpenFloat32 for unclipped samples.
 // The returned decoder implements SeekableDecoder for seekable sources.
 func OpenWAVE(src io.Reader) (Decoder, error) { return openWAVE(src, src) }
 
@@ -47,8 +52,36 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 	}
 	le := binary.LittleEndian
 	remaining := int64(le.Uint32(header[4:])) - 4 // exclude the WAVE form type
-	if string(header[:4]) != "RIFF" || string(header[8:12]) != "WAVE" || remaining < 0 {
+	rf := string(header[:4]) == "RF64"
+	if (!rf && string(header[:4]) != "RIFF") || string(header[8:12]) != "WAVE" || remaining < 0 {
 		return nil, ErrInvalidWAVE
+	}
+	var dataSize, samples int64
+	if rf {
+		if remaining != 0xffffffff-4 {
+			return nil, ErrInvalidWAVE
+		}
+		if err := readHeader(src, header[:8]); err != nil {
+			return nil, err
+		}
+		if string(header[:4]) != "ds64" || le.Uint32(header[4:]) < 28 {
+			return nil, ErrInvalidWAVE
+		}
+		sz := int64(le.Uint32(header[4:]))
+		sz += sz & 1
+		if err := readHeader(src, header[:28]); err != nil {
+			return nil, err
+		}
+		total := int64(le.Uint64(header))
+		dataSize = int64(le.Uint64(header[8:]))
+		samples = int64(le.Uint64(header[16:]))
+		if total < 12+sz || dataSize < 0 || samples < 0 || int64(le.Uint32(header[24:]))*12 > sz-28 {
+			return nil, ErrInvalidWAVE
+		}
+		remaining = total - 12 - sz
+		if _, err := io.CopyN(io.Discard, src, sz-28); err != nil {
+			return nil, err
+		}
 	}
 	var format PCMFormat
 	for remaining >= 8 {
@@ -57,6 +90,15 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 		}
 		remaining -= 8
 		size := int64(le.Uint32(header[4:]))
+		if rf && size == 0xffffffff {
+			if string(header[:4]) != "data" {
+				return nil, ErrUnsupportedWAVE
+			}
+			size = dataSize
+		}
+		if size > remaining {
+			return nil, ErrInvalidWAVE
+		}
 		padded := size + (size & 1)
 		if padded > remaining {
 			return nil, ErrInvalidWAVE
@@ -81,10 +123,13 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				if err := validateExtension(fields, header[:24], size); err != nil {
 					return nil, err
 				}
-				le.PutUint16(fields[:], 1)
+				le.PutUint16(fields[:], le.Uint16(header[8:]))
 				padded -= 24
 			}
 			var err error
+			if le.Uint16(fields[:]) == 3 {
+				r.fp = &waveFloat{width: int(le.Uint16(fields[14:])) / 8}
+			}
 			format, err = parsePCM(fields)
 			if err != nil {
 				return nil, err
@@ -95,8 +140,14 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				return nil, ErrInvalidWAVE
 			}
 			r.format = format
+			if r.fp != nil {
+				r.format.BitsPerSample = 32
+			}
 			r.data = io.LimitedReader{R: src, N: size}
 			r.frames = size / int64(format.Channels*format.BitsPerSample/8)
+			if rf && (size != dataSize || samples != 0 && samples != r.frames) {
+				return nil, ErrInvalidWAVE
+			}
 			s, base := seekOrigin(original)
 			if s == nil {
 				return r, nil
@@ -108,6 +159,9 @@ func openWAVE(src, original io.Reader) (Decoder, error) {
 				}
 				if _, err := s.Seek(base+frame*width, io.SeekStart); err != nil {
 					return err
+				}
+				if r.fp != nil {
+					r.fp.pending = nil
 				}
 				r.data = io.LimitedReader{R: s, N: size - frame*width}
 				return nil
@@ -138,7 +192,7 @@ func validateExtension(fields [16]byte, ext []byte, size int64) error {
 		return ErrInvalidWAVE
 	}
 	const pcmGUID = "\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
-	if string(ext[8:24]) != pcmGUID {
+	if string(ext[8:24]) != pcmGUID && !(ext[8] == 3 && string(ext[9:24]) == pcmGUID[1:]) {
 		return ErrUnsupportedWAVE
 	}
 	if le.Uint16(ext[2:]) > le.Uint16(fields[14:]) {
@@ -153,7 +207,11 @@ func validateExtension(fields [16]byte, ext []byte, size int64) error {
 func parsePCM(fields [16]byte) (PCMFormat, error) {
 	le := binary.LittleEndian
 	bits := int(le.Uint16(fields[14:]))
-	if le.Uint16(fields[:]) != 1 || (bits != 8 && bits != 16 && bits != 24 && bits != 32) {
+	if le.Uint16(fields[:]) == 3 {
+		if bits != 32 && bits != 64 {
+			return PCMFormat{}, ErrUnsupportedWAVE
+		}
+	} else if le.Uint16(fields[:]) != 1 || (bits != 8 && bits != 16 && bits != 24 && bits != 32) {
 		return PCMFormat{}, ErrUnsupportedWAVE
 	}
 	channels := int(le.Uint16(fields[2:]))

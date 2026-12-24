@@ -24,16 +24,11 @@ func VerifyFLAC(src io.Reader) error {
 	if r.Digest == [16]byte{} {
 		return ErrNoFLACDigest
 	}
+	r.DigestMode()
 	h := md5.New()
 	buf := make([]byte, 32768)
 	for {
 		n, err := r.Read(buf)
-		// RFC 9639 hashes signed samples. The public PCM format biases 8-bit output.
-		if r.Depth == 8 {
-			for i := range buf[:n] {
-				buf[i] ^= 128
-			}
-		}
 		h.Write(buf[:n])
 		if err == io.EOF {
 			break

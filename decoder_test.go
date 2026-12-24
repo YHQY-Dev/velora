@@ -127,7 +127,7 @@ func TestFLACPredictions(t *testing.T) {
 }
 
 func TestFLACChannels(t *testing.T) {
-	for _, depth := range []int{8, 16, 24, 32} {
+	for depth := 4; depth <= 32; depth++ {
 		for _, layout := range []int{1, 8, 9, 10} {
 			var p packet
 			l, r := int64(1)<<(depth-1)-1, -(int64(1) << (depth - 1))
@@ -158,13 +158,16 @@ func TestFLACChannels(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := io.ReadAll(d)
-			if depth == 8 {
+			width := (depth + 7) / 8
+			l <<= width*8 - depth
+			r <<= width*8 - depth
+			if width == 1 {
 				l += 128
 				r += 128
 			}
 			a := binary.LittleEndian.AppendUint32(nil, uint32(l))
 			b := binary.LittleEndian.AppendUint32(nil, uint32(r))
-			want := append(a[:depth/8], b[:depth/8]...)
+			want := append(a[:width], b[:width]...)
 			if err != nil || !bytes.Equal(got, want) {
 				t.Fatalf("depth=%d layout=%d %x != %x: %v", depth, layout, got, want, err)
 			}

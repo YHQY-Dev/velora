@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"testing"
 	"testing/iotest"
 
@@ -37,6 +38,80 @@ func waveFile(channels, bits int, pcm []byte) []byte {
 	binary.Write(&file, le, uint32(body.Len()))
 	file.Write(body.Bytes())
 	return file.Bytes()
+}
+
+func TestWaveFloatBoundaries(t *testing.T) {
+	le := binary.LittleEndian
+	for _, bits := range []int{32, 64} {
+		var data []byte
+		for _, v := range []float64{-1.5, 0.25, 1.5, math.NaN()} {
+			if bits == 32 {
+				data = le.AppendUint32(data, math.Float32bits(float32(v)))
+			} else {
+				data = le.AppendUint64(data, math.Float64bits(v))
+			}
+		}
+		file := waveFile(1, bits, data)
+		le.PutUint16(file[bytes.Index(file, []byte("fmt "))+8:], 3)
+		d, err := velora.Open(bytes.NewReader(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Info().BitsPerSample != bits || d.Format().BitsPerSample != 32 {
+			t.Fatal(d.Info(), d.Format())
+		}
+		for _, want := range []uint32{0x80000000, 0x20000000, 0x7fffffff, 0} {
+			var b [4]byte
+			for i := range b {
+				if _, err = io.ReadFull(d, b[i:i+1]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if le.Uint32(b[:]) != want {
+				t.Fatal(b, want)
+			}
+		}
+		f, err := velora.OpenFloat32(bytes.NewReader(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out [4]float32
+		if n, e := f.Read(out[:]); n != 4 || e != nil || out[0] != -1.5 || out[1] != 0.25 || out[2] != 1.5 || !math.IsNaN(float64(out[3])) {
+			t.Fatal(n, e, out)
+		}
+	}
+}
+
+func TestRF64LargeOffset(t *testing.T) {
+	// A seek beyond the physical header needs no 4 GiB allocation.
+	const size = int64(1<<32 + 16)
+	file := waveFile(2, 16, nil)
+	body := file[12 : bytes.Index(file, []byte("data"))+8]
+	le := binary.LittleEndian
+	le.PutUint32(body[len(body)-4:], math.MaxUint32)
+	h := []byte("RF64\xff\xff\xff\xffWAVEds64\x1c\x00\x00\x00")
+	h = le.AppendUint64(h, uint64(size)+40+uint64(len(body)))
+	h = le.AppendUint64(h, uint64(size))
+	h = le.AppendUint64(h, uint64(size/4))
+	h = le.AppendUint32(h, 0)
+	h = append(h, body...)
+	src := bytes.NewReader(h)
+	d, e := velora.Open(src)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if d.Info().TotalFrames != size/4 {
+		t.Fatal(d.Info())
+	}
+	if e = velora.SeekFrame(d, size/4-1); e != nil {
+		t.Fatal(e)
+	}
+	if pos, _ := src.Seek(0, io.SeekCurrent); pos != int64(len(h))+size-4 {
+		t.Fatal(pos)
+	}
+	if e = velora.SeekFrame(d, size/4+1); !errors.Is(e, velora.ErrFrameRange) {
+		t.Fatal(e)
+	}
 }
 
 func TestWAVEStreaming(t *testing.T) {

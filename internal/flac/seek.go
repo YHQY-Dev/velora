@@ -60,6 +60,9 @@ func (r *Reader) SeekFrame(frame int64) error {
 	s := r.index
 	i := sort.Search(len(s.points), func(i int) bool { return s.points[i].sample > target }) - 1
 	at := s.points[i]
+	if target-at.sample > uint64(8*r.maxBlock) && r.minBlock == r.maxBlock {
+		at = r.locate(at, target)
+	}
 	if _, err := s.source.Seek(at.offset, io.SeekStart); err != nil {
 		return err
 	}
@@ -80,7 +83,7 @@ func (r *Reader) SeekFrame(frame int64) error {
 	}
 	// Reuse the validated frame when the target is inside it, including
 	// odd byte offsets left by the previous caller's Read.
-	keep := int(r.decoded-target) * r.Channels * (r.Depth / 8)
+	keep := int(r.decoded-target) * r.Channels * r.Bytes()
 	r.pending = r.pending[len(r.pending)-keep:]
 	return nil
 }
