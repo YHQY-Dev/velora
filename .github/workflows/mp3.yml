@@ -51,7 +51,7 @@ jobs:
           bash benchmarks/vectors.sh "$VELORA_VECTORS"
           mkdir -p ../results
           go test -v -cpu=1 -run '^(TestCELLAR|TestCodecMatrix|TestMatrixDamage|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -bench '^BenchmarkCodecMatrix$' -benchtime=150ms -count=1 ./tests | tee ../results/matrix.txt
-          go test -v -cpu=1 -run '^(TestFloatReferenceMatrix|TestSurroundReferenceSeek|TestWMAHistorySeek|TestLivePCM|TestOpusFirstPageSeek|TestTTAFrameReuse)$' -bench '^BenchmarkStreamStartup$' -benchtime=150ms -count=1 ./tests | tee ../results/stream-startup.txt
+          go test -v -cpu=1 -run '^(TestFloatReferenceMatrix|TestSurroundReferenceSeek|TestWMAHistorySeek|TestLivePCM|TestOpusFirstPageSeek|TestTTAFrameReuse|TestMP3ReservoirReplay|TestOpusIndex|TestOpusDenseHistory)$' -bench '^BenchmarkStreamStartup$' -benchtime=150ms -count=1 ./tests | tee ../results/stream-startup.txt
           awk -f benchmarks/matrix.awk ../results/matrix.txt ../results/stream-startup.txt
           go test -tags purego -run '^(TestCELLAR|TestCodecMatrix|TestRangeScrub|TestProbe.*|TestM4ATrackSelection|TestWebMTrackSelection)$' -count=1 ./tests
           go test -v -run '^TestRangeScrub$' -count=1 ./tests | tee ../results/ranges.txt
@@ -75,7 +75,7 @@ jobs:
         working-directory: candidate
         env:
           CGO_ENABLED: '1'
-        run: go test -race -run '^(TestPlaybackStress|TestPipeLifetime|TestShortForwardSeek)$' -count=1 ./internal/layer3 ./tests
+        run: go test -race -run '^(TestPlaybackStress|TestPipeLifetime|TestShortForwardSeek|TestOpusIndex)$' -count=1 ./internal/layer3 ./tests
       - name: Fuzz decoders and containers
         if: matrix.lane == 'fuzz'
         working-directory: candidate
@@ -91,6 +91,7 @@ jobs:
           go test ./internal/aac -run '^$' -fuzz '^FuzzAccessUnit$' -fuzztime=20s -parallel=2
           go test ./packets -run '^$' -fuzz '^FuzzPackets$' -fuzztime=15s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzOgg$' -fuzztime=15s -parallel=2
+          go test ./tests -run '^$' -fuzz '^FuzzOpusIndex$' -fuzztime=15s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzProbeReplay$' -fuzztime=15s -parallel=2
           FFMPEG=ffmpeg VELORA_FUZZ_MATRIX=1 go test ./tests -run '^$' -fuzz '^FuzzMatrix$' -fuzztime=30s -parallel=2
           go test ./tests -run '^$' -fuzz '^FuzzOpen$' -fuzztime=15s -parallel=2

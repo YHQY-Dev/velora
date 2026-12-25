@@ -51,6 +51,17 @@ func TestVorbisSkipIndex(t *testing.T) {
 	}
 }
 
+type countAt struct {
+	io.ReaderAt
+	meter *measuredCursor
+}
+
+func (c countAt) ReadAt(p []byte, at int64) (int, error) {
+	n, err := c.ReaderAt.ReadAt(p, at)
+	c.meter.read += int64(n)
+	return n, err
+}
+
 // Opt in: 100 deterministic scrubs after one late cold seek. Times include
 // delivery of the first sample, not file generation or decoder construction.
 func TestSeekLatency(t *testing.T) {
@@ -69,9 +80,34 @@ func TestSeekLatency(t *testing.T) {
 				}
 				defer f.Close()
 				m := &measuredCursor{ReadSeeker: f}
-				d, err := v.Open(m, v.WithSeekPolicy(v.SeekFast))
+				opts := []v.Option{v.WithSeekPolicy(v.SeekFast)}
+				if tc.encoder == "libopus" && os.Getenv("VELORA_OPUS_DENSE") == "1" {
+					opts = append(opts, v.WithIndexBudget(24<<20))
+				}
+				d, err := v.Open(m, opts...)
 				if err != nil {
 					t.Fatal(err)
+				}
+				var reference v.Decoder
+				var windows [100][1023]byte
+				if tc.encoder == "libopus" && os.Getenv("VELORA_OPUS_CACHE") == "1" {
+					reference = d
+					info, err := f.Stat()
+					if err != nil {
+						t.Fatal(err)
+					}
+					start := time.Now()
+					index, err := v.BuildOpusIndex(f, info.Size(), 24<<20)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Logf("build %v, cache %d B", time.Since(start), len(index))
+					start = time.Now()
+					d, err = v.OpenIndexedOpus(countAt{f, m}, info.Size(), index)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Logf("verified reopen %v", time.Since(start))
 				}
 				var latency, reads [100]int64
 				buf := make([]byte, d.Format().Channels*d.Format().BitsPerSample/8)
@@ -96,6 +132,27 @@ func TestSeekLatency(t *testing.T) {
 					}
 					latency[i] = elapsed.Nanoseconds()
 					reads[i] = m.read
+					if reference != nil {
+						copy(windows[percent][:], buf)
+						if _, err := io.ReadFull(d, windows[percent][len(buf):]); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if reference != nil {
+					// Independent forward-only pass, outside the timed region.
+					var pos int64
+					for percent, got := range windows {
+						at := int64(duration) * 48000 * int64(percent) / 100 * int64(len(buf))
+						if _, err := io.CopyN(io.Discard, reference, at-pos); err != nil {
+							t.Fatal(err)
+						}
+						var want [1023]byte
+						if _, err := io.ReadFull(reference, want[:]); err != nil || got != want {
+							t.Fatal(percent, err)
+						}
+						pos = at + int64(len(want))
+					}
 				}
 				sort.Slice(latency[:], func(i, j int) bool { return latency[i] < latency[j] })
 				sort.Slice(reads[:], func(i, j int) bool { return reads[i] < reads[j] })
