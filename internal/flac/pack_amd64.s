@@ -9,6 +9,9 @@ GLOBL mask16<>(SB), RODATA|NOPTR, $16
 DATA mask24<>+0(SB)/8, $0x05040a0908020100
 DATA mask24<>+8(SB)/8, $0x808080800e0d0c06
 GLOBL mask24<>(SB), RODATA|NOPTR, $16
+DATA mask32<>+0(SB)/8, $0x0b0a090803020100
+DATA mask32<>+8(SB)/8, $0x0f0e0d0c07060504
+GLOBL mask32<>(SB), RODATA|NOPTR, $16
 
 // Bias signed samples into [0, 2^depth). Accumulate all high bits to
 // reject overflow before making any part of this frame visible to Read.
@@ -30,6 +33,9 @@ TEXT ·packAVX2(SB), NOSPLIT, $0-49
     CMPQ CX, $16
     JE loop
     VBROADCASTI128 mask24<>(SB), Y3
+    CMPQ CX, $24
+    JE loop
+    VBROADCASTI128 mask32<>(SB), Y3
 loop:
     VMOVDQU (SI), Y0
     VMOVDQU (DX), Y1
@@ -60,8 +66,8 @@ pack:
     VPOR Y0, Y4, Y4
     VPSHUFB Y3, Y2, Y2
     VEXTRACTI128 $1, Y2, X1
-    CMPQ CX, $16
-    JE narrow
+    CMPQ CX, $24
+    JNE aligned
     // Two 12-byte lanes, no overstore at the frame boundary.
     VPSLLDQ $12, X1, X0
     VPOR X0, X2, X2
@@ -69,6 +75,12 @@ pack:
     VPSRLDQ $4, X1, X1
     VMOVQ X1, 16(DI)
     ADDQ $24, DI
+    JMP advance
+aligned:
+    JB narrow
+    // Keep the 33-bit side channel until both channels are restored.
+    VMOVDQU Y2, (DI)
+    ADDQ $32, DI
     JMP advance
 narrow:
     VPUNPCKLQDQ X1, X2, X2

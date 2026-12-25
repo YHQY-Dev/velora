@@ -3,12 +3,45 @@ package tests
 import (
 	"bytes"
 	"io"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
 
 	v "github.com/YHQY-Dev/velora/v2"
 )
+
+func TestFLAC32Stereo(t *testing.T) {
+	// Include independent full-range samples and an odd-length tail.
+	want := make([]byte, 8*12013)
+	rand.New(rand.NewSource(612)).Read(want)
+	copy(want, []byte{0, 0, 0, 128, 255, 255, 255, 127})
+	input := filepath.Join(t.TempDir(), "samples.bin")
+	if err := os.WriteFile(input, want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw := matrixFF(t, "-f", "s32le", "-ar", "48000", "-ac", "2", "-i", input, "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "32", "-strict", "experimental", "-f", "flac", "-")
+	if len(raw) < 42 {
+		t.Fatal("missing STREAMINFO")
+	}
+	if (raw[20]&1)<<4|raw[21]>>4 != 31 {
+		t.Skip("FFmpeg does not encode 32-bit FLAC")
+	}
+	d := matrixOpen(t, raw)
+	got, err := io.ReadAll(d)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatal(len(got), err)
+	}
+	for _, at := range []int{8193, 1, 12012, 0} {
+		if err := v.SeekFrame(d, int64(at)); err != nil {
+			t.Fatal(at, err)
+		}
+		got, err := io.ReadAll(d)
+		if err != nil || !bytes.Equal(got, want[at*8:]) {
+			t.Fatal(at, len(got), err)
+		}
+	}
+}
 
 func TestHighRateSurround(t *testing.T) {
 	for _, tc := range []struct {

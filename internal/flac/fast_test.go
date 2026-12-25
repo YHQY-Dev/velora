@@ -68,7 +68,7 @@ func TestRiceMatchesBitReader(t *testing.T) {
 
 func TestStereoPacking(t *testing.T) {
 	rng := rand.New(rand.NewSource(37))
-	for _, depth := range []int{16, 24} {
+	for _, depth := range []int{16, 24, 32} {
 		for n := 1; n <= 67; n++ {
 			r := Reader{Depth: depth, Channels: 2, samples: make([]int64, 2*n), pcm: make([]byte, 2*n*(depth/8))}
 			var want []byte
