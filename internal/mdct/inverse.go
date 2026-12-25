@@ -8,6 +8,9 @@ import (
 	"sync"
 )
 
+// Accelerated identifies the arithmetic path for persisted decoder history.
+func Accelerated() bool { return accelerated }
+
 // Plan owns its scratch space. Use one per stream and block size.
 type Plan struct {
 	*basis

@@ -140,6 +140,25 @@ func (d *Opus) readTags() (*Opus, error) {
 // the underlying reader back to its position at the time of the checkpoint.
 func (d *Opus) PageCheckpoint() func() { return d.r.PageCheckpoint() }
 
+// PageSequence reports the next Ogg page number at a resumable boundary.
+// It returns false for WebM, partial pages and the end of a stream.
+func (d *Opus) PageSequence() (uint32, bool) {
+	if r, ok := d.r.(*ogg.Reader); ok {
+		return r.PageSequence()
+	}
+	return 0, false
+}
+
+// PageCheckpointAt creates a packet cursor reset for a saved PageSequence
+// from this same logical stream. Seek the source to the corresponding page
+// offset before invoking it. WebM returns nil. No synthesis state is restored.
+func (d *Opus) PageCheckpointAt(sequence uint32) func() {
+	if r, ok := d.r.(*ogg.Reader); ok {
+		return r.PageCheckpointAt(sequence)
+	}
+	return nil
+}
+
 // Next validates the RFC 6716 section 3 framing and reports the untrimmed duration.
 func (d *Opus) Next() (OpusPacket, error) {
 	p, err := d.r.Next()

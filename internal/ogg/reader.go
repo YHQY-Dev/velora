@@ -162,10 +162,22 @@ func (r *Reader) Next() (Packet, error) {
 // PageCheckpoint is available only between complete packets at a page
 // boundary. The caller must rewind the source before invoking the result.
 func (r *Reader) PageCheckpoint() func() {
-	if r.err != nil || !r.started || r.eos || r.at != r.size {
+	seq, ok := r.PageSequence()
+	if !ok {
 		return nil
 	}
-	serial, seq := r.serial, r.sequence
+	return r.PageCheckpointAt(seq)
+}
+
+func (r *Reader) PageSequence() (uint32, bool) {
+	return r.sequence, r.err == nil && r.started && !r.eos && r.at == r.size
+}
+
+func (r *Reader) PageCheckpointAt(seq uint32) func() {
+	if !r.started {
+		return nil
+	}
+	serial := r.serial
 	return func() {
 		r.err = nil
 		r.serial, r.sequence = serial, seq
