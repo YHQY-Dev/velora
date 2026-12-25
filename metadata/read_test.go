@@ -84,12 +84,22 @@ func TestErrors(t *testing.T) {
 	}
 }
 func FuzzRead(f *testing.F) {
+	f.Add(id3Tag(3, tag("APIC", []byte("\x03image/jpeg\x00\x03\x00abc"))))
+	f.Add(append([]byte("fLaC\x86\x00\x00\x20"), make([]byte, 32)...))
 	for _, b := range [][]byte{id3Tag(4, tag("TIT2", []byte("\x03ok"))), []byte("fLaC\x84\x00\x00\x08abcdefgh"), []byte("RIFF\x04\x00\x00\x00WAVE"), []byte("OggS123456789"), []byte("\x00\x00\x00\x0cftypM4A ")} {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r := bytes.NewReader(b)
 		Read(r)
+		if cover, _, err := OpenCover(r, r.Size()); err == nil && cover != nil {
+			if cover.Size() <= 0 || cover.Size() > r.Size() {
+				t.Fatal(cover.Size())
+			}
+			if _, err := cover.ReadAt(make([]byte, 1), cover.Size()-1); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if pos, _ := r.Seek(0, 1); pos != 0 {
 			t.Fatal(pos)
 		}

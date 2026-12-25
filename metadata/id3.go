@@ -144,7 +144,16 @@ func (r *reader) sparseID3(v byte, n int64) error {
 		if length < 0 || length > end-at {
 			return ErrInvalid
 		}
-		if !r.skipID3(id, v, h[9]) && length > 0 {
+		if r.art != nil {
+			if id == "APIC" {
+				if h[9] != 0 {
+					return ErrUnsupported
+				}
+				if err := r.pictureFrame(at, length); err != nil || r.front {
+					return err
+				}
+			}
+		} else if !r.skipID3(id, v, h[9]) && length > 0 {
 			p, e := r.at(at, length)
 			if e != nil {
 				return e

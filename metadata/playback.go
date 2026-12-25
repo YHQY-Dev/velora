@@ -47,6 +47,49 @@ func (g ReplayGain) GainDB(album bool) (float64, bool) {
 	if len(s) >= 2 && strings.EqualFold(s[len(s)-2:], "db") {
 		s = strings.TrimSpace(s[:len(s)-2])
 	}
+	return gainNumber(s)
+}
+
+// Peak returns the linear sample peak, which may exceed full scale.
+func (g ReplayGain) Peak(album bool) (float64, bool) {
+	s := g.TrackPeak
+	if album {
+		s = g.AlbumPeak
+	}
+	x, ok := gainNumber(strings.TrimSpace(s))
+	if !ok || x < 0 {
+		return 0, false
+	}
+	return x, true
+}
+
+// Scale converts the selected gain to a linear multiplier. When requested,
+// cap it using the matching peak if available. No audio is modified.
+func (g ReplayGain) Scale(album, preventClipping bool) (float64, bool) {
+	db, ok := g.GainDB(album)
+	if !ok {
+		return 0, false
+	}
+	scale := math.Pow(10, db/20)
+	if math.IsInf(scale, 0) || scale == 0 {
+		return 0, false
+	}
+	if preventClipping {
+		if peak, ok := g.Peak(album); ok && peak > 0 {
+			scale = math.Min(scale, 1/peak)
+		}
+	}
+	return scale, true
+}
+
+func gainNumber(s string) (float64, bool) {
+	// Some taggers use a locale-specific decimal separator.
+	s = strings.Replace(s, ",", ".", 1)
+	for _, c := range s {
+		if (c < '0' || c > '9') && !strings.ContainsRune("+-.Ee", c) {
+			return 0, false
+		}
+	}
 	x, e := strconv.ParseFloat(s, 64)
 	if e != nil || math.IsNaN(x) || math.IsInf(x, 0) {
 		return 0, false

@@ -21,7 +21,13 @@ func (r *reader) flac() error {
 			return io.ErrUnexpectedEOF
 		}
 		kind := h[0] & 127
-		if kind == 4 || kind == 6 && !r.SkipPictures {
+		if r.art != nil {
+			if kind == 6 {
+				if err := r.pictureBlock(pos, n); err != nil || r.front {
+					return err
+				}
+			}
+		} else if kind == 4 || kind == 6 && !r.SkipPictures {
 			p, e := r.at(pos, n)
 			if e != nil {
 				return e

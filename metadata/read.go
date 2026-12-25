@@ -54,6 +54,7 @@ type reader struct {
 	size          int64
 	budget, items int
 	front         bool
+	art           *coverScan // non-nil only during OpenCover
 }
 
 // Read scans a complete seekable file from byte zero, restoring its cursor
@@ -175,7 +176,11 @@ func (r *reader) set(key, value string) {
 	if value == "" {
 		return
 	}
-	switch strings.ToUpper(key) {
+	key = strings.ToUpper(strings.TrimSpace(key))
+	if strings.HasPrefix(key, "REPLAYGAIN") {
+		key = strings.ReplaceAll(strings.ReplaceAll(key, " ", "_"), "-", "_")
+	}
+	switch key {
 	case "ITUNSMPB":
 		if r.Gapless == nil {
 			r.Gapless = parseTrim(value)
@@ -208,11 +213,11 @@ func (r *reader) set(key, value string) {
 		p = &r.Lyrics
 	case "COMMENT", "DESCRIPTION":
 		p = &r.Comment
-	case "REPLAYGAIN_TRACK_GAIN":
+	case "REPLAYGAIN_TRACK_GAIN", "RG_RADIO":
 		p = &r.ReplayGain.TrackGain
-	case "REPLAYGAIN_ALBUM_GAIN":
+	case "REPLAYGAIN_ALBUM_GAIN", "RG_AUDIOPHILE":
 		p = &r.ReplayGain.AlbumGain
-	case "REPLAYGAIN_TRACK_PEAK":
+	case "REPLAYGAIN_TRACK_PEAK", "RG_PEAK":
 		p = &r.ReplayGain.TrackPeak
 	case "REPLAYGAIN_ALBUM_PEAK":
 		p = &r.ReplayGain.AlbumPeak
