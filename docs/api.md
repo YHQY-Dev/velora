@@ -48,11 +48,31 @@ Use `github.com/YHQY-Dev/velora/v2/packets` to read access units instead of PCM.
 | `SeekBalanced` | 1× | 1× |
 | `SeekFast` | ¼× | 4× |
 
-Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC-LC 64, single-stream Opus 18, multistream Opus and HE-AAC 4. The index is built lazily. MP3 stores the origin as a byte offset and adds blocks of up to 15 reservoir snapshots as needed, reusing slots when thinning. The origin still counts toward the checkpoint limit. MP3 synthesis histories and the selected PCM or float buffer are allocated on the first synthesized frame, not by opening the decoder. MP3 and ADTS scans of at least eight seconds from the selected cursor enable an 8 KiB read-ahead buffer. Seekable MP3 also enables it during sustained decoding (earlier if the declared length exceeds eight seconds). Seekable native FLAC with a declared duration over eight seconds uses a 32 KiB frame buffer while keeping smaller binary-search probes. These buffers are separate from the index budget. Checkpoints use logical offsets excluding unread buffered bytes. Long streams discard alternate entries and double the spacing. Ogg needs a suitable page boundary; the nominal spacing is not a latency guarantee.
+Balanced limits: FLAC 4096, MP3 128, Vorbis and AAC-LC 64, single-stream Opus 18, multistream Opus and HE-AAC 4. The index is built lazily. MP3 stores the origin as a byte offset and allocates blocks of up to 32 compact checkpoints (24 bytes each) as needed. Each entry records a prior frame boundary with enough main data to reconstruct the 511-byte reservoir. A seek can read a few more coded frames, especially at low bit rates, but need not retain their payloads. The origin still counts toward the checkpoint limit. MP3 synthesis histories and the selected PCM or float buffer are allocated on the first synthesized frame, not by opening the decoder. MP3 and ADTS scans of at least eight seconds from the selected cursor enable an 8 KiB read-ahead buffer. Seekable MP3 also enables it during sustained decoding (earlier if the declared length exceeds eight seconds). Seekable native FLAC with a declared duration over eight seconds uses a 32 KiB frame buffer while keeping smaller binary-search probes. These buffers are separate from the index budget. Checkpoints use logical offsets excluding unread buffered bytes. Long streams discard alternate entries and double the spacing. Ogg needs a suitable page boundary; the nominal spacing is not a latency guarantee.
 
 `WithIndexBudget(n)` reduces the count using estimated bytes per entry, rounded down to an even limit. A very small budget leaves only the origin or replay. It does not reserve memory or cap process RSS. Required codec history, sample tables, buffers, the initial state and allocator overhead are separate. Invalid options fail before consuming the source.
 
+For long single-stream Opus, `WithSeekPolicy(SeekFast)` plus an explicit `WithIndexBudget(24 << 20)` permits up to 1,024 page histories instead of 72. Smaller explicit budgets reduce this limit (estimated 24 KiB per entry). The default policy and multistream limits are unchanged. This trades memory for repeated seeks, not for the first scan. The target is still exact.
+
+### Reopening long Ogg Opus files
+
+`BuildOpusIndex(src, size, 24<<20)` returns a disposable cache for a single Ogg Opus mapping-family-0 stream. It makes one full synthesis pass, saving only complete non-final page boundaries in CELT mode. Headers must end at a page boundary. The first eligible page must reach one second on the coded clock. Chained files, multistream, WebM and inputs without eligible pages are unsupported by this API; use `Open` instead. The budget covers serialized entries (24 KiB minimum, 24 MiB effective maximum), not peak heap during construction.
+
+```go
+// f is an immutable io.ReaderAt. Build once, outside the playback path.
+index, err := velora.BuildOpusIndex(f, size, 24<<20)
+if err != nil { return err }
+// Reuse the bytes on later opens. Velora does not write any files.
+d, err := velora.OpenIndexedOpus(f, size, index)
+if err != nil { return err }
+return d.SeekFrame(target)
+```
+
+`OpenIndexedOpus` reads the **entire encoded source** to check the digest before exposing a seekable S16 decoder. This avoids re-synthesizing the prefix, not linear input I/O. Keep the source open and immutable. Each decoder owns its own cursor and histories. Use only trusted, private caches: they contain audio-derived filter history, and the checksum is not authentication. Discard and rebuild after upgrades or on `errors.Is(err, velora.ErrOpusIndex)`. The cache is tied to the source, format revision, architecture, Go version and transform path; do not distribute it as a portable media format.
+
 ## Errors and tags
+
+`velora.Check(src, opts...)` consumes a stream through the integer decoder and discards the output. On failure use `errors.As(err, &failure)` with `var failure *velora.DecodeError`. `failure.Frame` counts complete output frames before the failure, not the corrupt packet's file offset; `-1` means open failed. `errors.Is` still matches the underlying error. A clean EOF does not detect every shortened stream or PCM alteration. Use `VerifyFLAC` separately for its digest.
 
 `ErrLimit` indicates a resource cap, `ErrRandomAccess` a missing input capability, `ErrTrackRange` an absent audio index. A negative selection is `ErrInvalidOption`. `IsInputError` identifies unclassified failures, not retryability.
 
@@ -62,7 +82,13 @@ Use `errors.Is`. `ErrUnknownFormat` denotes unrecognized input, `ErrUnsupported`
 
 `metadata.ReadWithOptions(src, metadata.Options{AllPictures: true})` also collects supported embedded pictures in `Tags.Pictures`. `Cover` shares its bytes with the preferred entry. `SkipPictures` and `AllPictures` are mutually exclusive. `SkipPictures`, `SkipLyrics` and `SkipChapters` suppress the respective fields; inline data may still be read as part of a containing tag. `Tags.CueSheet` holds raw `CUESHEET` text, not a binary FLAC cue block.
 
+`metadata.OpenCover(src, size)` accepts an `io.ReaderAt` containing a complete native FLAC or plain ID3v2.3/2.4 file. It returns a borrowed `*io.SectionReader`, MIME type and error. No embedded cover yields a nil section and nil error. Keep the source open. The scan skips FLAC image payloads and examines APIC headers in 512-byte chunks (64 KiB header limit; the final chunk can include some image bytes). Flagged ID3 tags or APIC frames are unsupported. Use `ReadWithOptions` with `SkipPictures` for the text-only pass.
+
 ## CUE, lyrics and chapters
+
+`track.Open(d)` takes an integer `velora.SeekableDecoder` for the selected file. Its reader reports the track length, accepts track-relative `SeekFrame` calls and stops at the exclusive end. A final track with no explicit end requires a known file length. Do not share its underlying cursor concurrently. For separate files with identical PCM formats and channel order, concatenate the already-trimmed output (e.g. `io.MultiReader`); do not apply encoder delay twice.
+
+ReplayGain also accepts legacy `RG_RADIO`, `RG_AUDIOPHILE`, `RG_PEAK`, spaced or hyphenated field names and decimal commas. `Peak(album)` returns a nonnegative linear peak; `Scale(album, preventClipping)` converts gain to a multiplier and optionally caps it using the matching peak when present. This neither normalizes samples nor guarantees protection when peak data is missing or inaccurate.
 
 `cue.Parse` reads text AUDIO sheets. Resolve untrusted `Track.File` paths within the permitted library. `track.Frames(rate, total)` gives a half-open range `[start,end)` in that file. INDEX 00 stays with the preceding track; no silence is inserted.
 

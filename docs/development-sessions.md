@@ -79,6 +79,51 @@ MP3 和 ADTS 需要扫描至少 8 秒时，使用 8 KiB 预读合并连续的小
 
 对 Opus 扫描采样，`unrank` 自身占 15.55%，`Plan.Inverse` 累计占 8.36%，其中 `combine` 累计占 4.52%。两脉冲直接求解与无分支符号实验未给整段定位带来稳定收益，移除实验实现，保留枚举测试。混合基 FFT 将旋转系数按蝶形计算次序预排，三轮交替中位数，960 点逆变换 2083 → 2016 ns，480 点 958.2 → 939.6 ns，120 点 224.9 → 223.4 ns。仅代表微基准。现有 AMD64 优化路径和 `purego` 的 Float16 / Float24 转换短测分别为 183.5 / 1552 ns、223.8 / 2090 ns，本轮未新增汇编。
 
+## 第六至第九阶段：定位、内存、并发和发布前验证
+
+Windows AMD64，i5-14600K，Go 1.27.0。以下是本地结果，不能代替候选提交上的原生双架构 CI。
+
+### 第六阶段：Opus 可复用索引
+
+`VELORA_LATENCY=full VELORA_OPUS_CACHE=1 go test ./tests -run '^TestSeekLatency$/^libopus$/^10800s$' -v -count=1`（设置 `FFMPEG`）。沿用第五阶段 3 小时单声道输入，24 MiB 预算。首次构建 8.922 s，缓存 13,084,257 B；复用时完整读取并校验编码输入、加载历史合计 71.05 ms，之后定位 99% 并获取首帧 3.67 ms（28,267 B）。100 次往返 P50/P95/P99 为 6.38/13.35/15.01 ms，P95 输入 113,343 B。计时后将 100 个 1,023 字节窗口与独立顺序解码逐字节比对。数据来自本地热文件缓存，不计缓存文件的持久化和读取；首次无缓存仍需线性推进解码状态。
+
+### 第七阶段：MP3 主数据回放与 FLAC 32 位打包
+
+- MP3 索引每项只存 3 个 int64，用上一组完整主数据和本组前缀重建位储备。`BenchmarkLibraryMemory/MP3` 与本阶段前的同输入二进制交替三轮，每轮 3 次，分配 117,370 → 50,730 B/op，21 → 16 次，读取量均为 1,177 次；耗时中位数 93.72 → 94.80 ms，不主张提速。`TestMP3ReservoirReplay` 覆盖 4 档采样率、3 档预算和低码率反复跳转。
+- `go test ./internal/flac -run '^$' -bench '^BenchmarkPackStereo$' -benchtime=250ms -count=3`：每块 4096 帧，独立双声道，32 位打包中位数 37,684 → 673 ns，24 位 767 → 757 ns。仅是打包内核，不是整曲速度。`TestStereoDepthEdges` 覆盖 33 位 side、尾部和输出边界；`TestFLAC32Stereo` 在支持 32 位编码的 FFmpeg 上验证精确 PCM 和定位。
+
+### 第八阶段：并发及长时间回放
+
+`go test ./tests -run '^$' -bench '^BenchmarkParallelDecode$' -cpu=1,4,8 -benchtime=500ms -count=3`。共享只读压缩数据、每个 worker 独立打开并解码 5 秒。下表是 PCM 总吞吐量中位数，不是单路速度。
+
+| 格式 | 1 路 MB/s | 4 路 MB/s | 8 路 MB/s | 1 → 8 路分配次数/次 |
+|---|---:|---:|---:|---:|
+| MP3 | 676.71 | 2552.31 | 3914.13 | 10 → 10 |
+| FLAC 24 | 1411.18 | 5623.40 | 9484.05 | 13 → 13 |
+| Opus | 155.50 | 597.43 | 992.26 | 36 → 36 |
+
+`LONG_STREAM=1 VELORA_SOAK=1` 下 FLAC、MP3、Opus 分别 15 分钟 × 8 遍并做冷定位，保留堆变化 +2,216、−79,088、−70,952 B。负值受 GC 影响，不能当作节省的内存量。
+
+### 第九阶段：候选验收
+
+- 本地曲库只读抽检 84/84，83 条 FLAC 整数精确、84 条浮点对照；另测 3,000 条 WavPack 语音。仓库不包含曲库或索引。
+- 常规和 `purego` 全量、Go 1.20.14 无 CGO 检查、针对性 Race、138 个矩阵及启动基准、Linux ARM64 和 386 交叉编译。`apidiff -m -incompatible` 与 v2.1.0 对照未发现不兼容项。
+- `FuzzOpusIndex` 重算校验和后覆盖缓存解析和恢复，35 秒 890,765 次；`FuzzMatrix` 111,182 次。均为短时本机结果。
+
+## 第五阶段：专辑播放与 Opus 定位（基线 `27c5fa2`）
+
+Windows AMD64，单声道 48 kHz，`VELORA_LATENCY=full go test ./tests -run '^TestSeekLatency$/^libopus$/^10800s$' -v -count=1`，设置 `FFMPEG`。同机重新测量基线，未直接使用前期 12.33 s 的结果。每行各一次 99% 冷跳、100 次往返；输入量、延迟各自排序。
+
+| 配置 | 首次定位 | P50 | P95 | P95 输入 |
+|---|---:|---:|---:|---:|
+| 基线 SeekFast | 8.945 s | 105.74 ms | 204.63 ms | 1,705,786 B |
+| 新版 SeekFast | 8.758 s | 100.80 ms | 196.13 ms | 1,705,786 B |
+| 新版另设 `VELORA_OPUS_DENSE=1` | 9.064 s | 5.85 ms | 21.59 ms | 205,043 B |
+
+最后一行通过 `WithIndexBudget(24<<20)` 增加可选历史，不代表进程内存上限。三者冷跳均读取 75,687,873 字节。未绕过预测状态，冷跳仍线性扫描。CELT 脉冲成本按相邻中点和剩余预算分别预计算，`BenchmarkOpusScan` 以 60 秒片段冷跳至 59 秒，三轮各 16 次中位数 47.90 → 46.78 ms。四维和八维尾部缓存试验收益不稳，未保留。
+
+`TestOpusDenseHistory` 比对 96 秒顺序 PCM 和两档预算下的随机跳转；`TestGaplessJoin` 将三个 Xing/Info 片段拼接，对照逐段独立裁剪的输出，不涉及硬件播放时序。`TestCuePlayback` 验证 24 位立体声分轨、短读、相对定位与拼接；`TestDecodeDiagnostic` 检查截断和开流错误。`TestOpenCover` 对 2 MiB FLAC 和 APIC 图片验证探查读取量不超过 2 KiB，且不改变源游标。
+
 ## 稳定性与原生计算验证（基线 `0f8344a`）
 
 ### 差分与流式分配

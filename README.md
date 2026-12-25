@@ -6,10 +6,12 @@ Velora decodes audio files and streams to interleaved integer or float32 PCM in 
 
 Inputs include WAV, FLAC, MP3, AAC, ALAC, Vorbis, Opus and WavPack. Experimental support covers selected AC-3, E-AC-3, ASF/WMA and Matroska streams. See [formats and limits](docs/formats.md) for supported profiles.
 
+[What's new in v2.2.0](docs/release/v2.2.0.md): G.711 and WAVE ADPCM decoding, reusable Ogg Opus indexes, CUE track readers, on-demand cover art and decode diagnostics.
+
 ## Quick start
 
 ```sh
-go get github.com/YHQY-Dev/velora/v2@v2.1.0
+go get github.com/YHQY-Dev/velora/v2@v2.2.0
 ```
 
 Import `io` and `github.com/YHQY-Dev/velora/v2`:
