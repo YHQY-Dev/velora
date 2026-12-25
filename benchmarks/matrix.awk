@@ -12,7 +12,9 @@ BEGIN {
     # MP3 allocates only the selected output format, and checkpoint
     # slabs must not be reserved for the entire track on first seek.
     limit["MP3/First"] = 48 * 1024
-    limit["MP3/ColdSeek"] = 64 * 1024
+    # Compact points replay main data rather than retaining 511-byte copies.
+    limit["MP3/Decode"] = 44 * 1024
+    limit["MP3/ColdSeek"] = 44 * 1024
     limit["MP3/WarmSeek"] = 1024
     split("AC3 EAC3 WMA1 WMA2", broadcast)
     for (i in broadcast) {

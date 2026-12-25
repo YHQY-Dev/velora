@@ -13,7 +13,6 @@ func TestBoundedReservoirIndex(t *testing.T) {
 		s := r.index
 		for i := int64(0); i < 50000; i++ {
 			r.position = i * 1152
-			r.storage[510] = byte(i)
 			r.record()
 			if s.count >= limit {
 				t.Fatal("unbounded index", limit)
@@ -28,7 +27,7 @@ func TestBoundedReservoirIndex(t *testing.T) {
 		}
 		for i := 0; i < s.count; i++ {
 			p := s.at(i)
-			if p.position != int64(i+1)*s.stride || p.offset != 7+100*(p.position/1152) || p.reservoir[510] != byte(p.position/1152) {
+			if p.position != int64(i+1)*s.stride || p.offset != 7+100*(p.start/1152) || (p.position-p.start)/1152*96 < 511 || p.position-p.start >= 12*1152 {
 				t.Fatal("wrong reservoir", limit, i)
 			}
 		}

@@ -9,9 +9,7 @@ import (
 )
 
 type point struct {
-	offset, position int64
-	saved            int
-	reservoir        [511]byte
+	offset, start, position int64 // replay from start to rebuild the reservoir at position
 }
 
 func (r *frameHeader) TotalFrames() int64 {
@@ -22,15 +20,17 @@ func (r *frameHeader) TotalFrames() int64 {
 }
 
 type seekIndex struct {
-	source   *scan.Cursor
-	buffered bool
-	offset   int64
-	origin   int64
-	blocks   [][]point
-	count    int
-	last     int64
-	stride   int64
-	limit    int
+	source        *scan.Cursor
+	buffered      bool
+	offset        int64
+	origin        int64
+	blocks        [][]point
+	anchor, group point
+	payload       int
+	count         int
+	last          int64
+	stride        int64
+	limit         int
 }
 
 func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
@@ -38,7 +38,7 @@ func (r *Reader) EnableSeek(src io.ReadSeeker, pos int64) {
 	if base < 0 {
 		return
 	}
-	r.index = &seekIndex{source: scan.New(src, src), offset: base, limit: 128, stride: 48 * 576 * int64(r.granules), origin: base}
+	r.index = &seekIndex{source: scan.New(src, src), offset: base, limit: 128, stride: 48 * 576 * int64(r.granules), origin: base, anchor: point{offset: base}, group: point{offset: base}}
 }
 func (r *Reader) ConfigureIndex(limit, scale int) {
 	if r.index != nil {
@@ -47,9 +47,8 @@ func (r *Reader) ConfigureIndex(limit, scale int) {
 	}
 }
 
-// Fifteen reservoir snapshots fit in an 8 KiB allocation. The origin
-// has no reservoir and is stored separately, but counts toward limit.
-const blockPoints = 15
+// Store only offsets and frame clocks. The origin counts toward limit.
+const blockPoints = 32
 
 func (s *seekIndex) at(i int) *point { return &s.blocks[i/blockPoints][i%blockPoints] }
 
@@ -73,8 +72,8 @@ func (s *seekIndex) add(r *Reader) {
 		s.blocks = append(s.blocks, make([]point, n))
 	}
 	p := s.at(s.count)
-	p.offset, p.position, p.saved = s.offset, r.position, r.saved
-	copy(p.reservoir[:], r.storage[:r.saved])
+	*p = s.anchor
+	p.position = r.position
 	s.count++
 	s.last = r.position
 }
@@ -85,6 +84,17 @@ func (r *Reader) record() {
 		s.add(r)
 	}
 	s.offset += int64(r.size)
+	// The preceding complete group plus the current partial group contain
+	// every possible back-reference. Count main data only, not headers,
+	// CRCs or side information. VBR needs no fixed frame-size assumption.
+	if s.limit > 1 {
+		s.payload += r.size - 4 - r.side
+		if s.payload >= 511 {
+			s.anchor = s.group
+			s.group = point{offset: s.offset, start: r.position + int64(576*r.granules)}
+			s.payload = 0
+		}
+	}
 	// The first frame consumed any detection prefix. Once a sustained
 	// read is established, batch header and payload reads through the
 	// same cursor used for long seeks. Offsets count coded bytes only.
@@ -96,7 +106,7 @@ func (r *Reader) record() {
 }
 
 // Reconstruct overlap-add and synthesis history by decoding two granules
-// before the requested sample. Each checkpoint carries its own reservoir.
+// before the requested sample, after replaying the reservoir prefix.
 func (r *Reader) SeekFrame(frame int64) error {
 	if r.index == nil || frame < 0 || frame > math.MaxInt64-r.skip || r.stop > 0 && frame > r.stop-r.skip {
 		return ErrRange
@@ -126,10 +136,10 @@ func (r *Reader) SeekFrame(frame int64) error {
 	r.bufferedFrame = false
 	s := r.index
 	i := sort.Search(s.count, func(i int) bool { return s.at(i).position > target-1152 }) - 1
-	offset, position, saved := s.origin, int64(0), 0
+	offset, position := s.origin, int64(0)
 	if i >= 0 {
 		p := s.at(i)
-		offset, position, saved = p.offset, p.position, p.saved
+		offset, position = p.offset, p.start
 	}
 	if _, err := s.source.Seek(offset, io.SeekStart); err != nil {
 		return err
@@ -139,10 +149,9 @@ func (r *Reader) SeekFrame(frame int64) error {
 		s.source.Enable()
 	}
 	r.src = s.source
-	s.offset, r.position, r.saved = offset, position, saved
-	if saved > 0 {
-		copy(r.storage[:], s.at(i).reservoir[:saved])
-	}
+	s.offset, r.position, r.saved = offset, position, 0
+	s.group = point{offset: offset, start: position}
+	s.anchor, s.payload = s.group, 0
 	for c := range r.filters {
 		r.filters[c] = filter{}
 	}

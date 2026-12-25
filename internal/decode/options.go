@@ -101,7 +101,7 @@ func Open(src io.Reader, opts ...Option) (Decoder, error) {
 	}
 	switch x := d.(type) {
 	case *seekMP3:
-		x.r.ConfigureIndex(o.limits(128, 544))
+		x.r.ConfigureIndex(o.limits(128, 24))
 	case *positioned:
 		if o.policy == SeekDisabled {
 			return x.Decoder, nil
