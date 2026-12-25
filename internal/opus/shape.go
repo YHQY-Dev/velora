@@ -115,7 +115,7 @@ func (l *layout) partition(i, lm, budget, blocks int, x, low []float64, gain flo
 	n := len(x)
 	cache := cacheBits50[cacheIndex50[(lm+1)*21+i]:]
 	if n <= 2 || lm < 0 || budget <= cache[cache[0]]+12 {
-		return l.leaf(x, budget, blocks, cache, gain, low, fill)
+		return l.leaf(x, budget, blocks, pulseRows[(lm+1)*21+i], gain, low, fill)
 	}
 	n /= 2
 	angle, delta, cost, _ := l.split(i, n, lm-1, budget, blocks, false)

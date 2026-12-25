@@ -171,27 +171,47 @@ func spread(x []float64, blocks, k, mode int) {
 		rotate(z, 1, c, -s)
 	}
 }
-func (l *layout) leaf(x []float64, bits, blocks int, cache []int, gain float64, low []float64, fill int) int {
-	// Costs and their adjacent midpoints are both monotonic.
-	q, hi := 0, cache[0]+1
-	for q+1 < hi {
-		i := (q + hi) / 2
-		prev := 0
-		if i > 1 {
-			prev = cache[i-1] + 1
+
+// A shell must satisfy both the nearest-cost midpoint (ties round
+// down) and the hard range-coder budget. Invert the two monotone
+// functions once per distinct cache row, not once per decoded band.
+type pulseCosts struct {
+	nearest, affordable [257]uint8
+	cost                [41]uint16
+}
+
+var pulseRows = func() (rows [len(cacheIndex50)]*pulseCosts) {
+	var shared [len(cacheBits50)]*pulseCosts
+	for i, off := range cacheIndex50 {
+		if off < 0 {
+			continue
 		}
-		next := cache[i] + 1
-		if prev+next >= bits*2 || next > l.remaining {
-			hi = i
-		} else {
-			q = i
+		if shared[off] == nil {
+			r := new(pulseCosts)
+			row := cacheBits50[off:]
+			for q := 1; q <= row[0]; q++ {
+				c := row[q] + 1
+				r.cost[q] = uint16(c)
+				for b := (int(r.cost[q-1])+c)/2 + 1; b < len(r.nearest); b++ {
+					r.nearest[b] = uint8(q)
+				}
+				for b := c; b < len(r.affordable); b++ {
+					r.affordable[b] = uint8(q)
+				}
+			}
+			shared[off] = r
 		}
+		rows[i] = shared[off]
 	}
-	cost := 0
-	if q > 0 {
-		cost = cache[q] + 1
-	}
-	l.remaining -= cost
+	return
+}()
+
+func (r *pulseCosts) selectQ(bits, left int) int {
+	return min(int(r.nearest[clamp(bits, 0, 256)]), int(r.affordable[clamp(left, 0, 256)]))
+}
+func (l *layout) leaf(x []float64, bits, blocks int, cache *pulseCosts, gain float64, low []float64, fill int) int {
+	q := cache.selectQ(bits, l.remaining)
+	l.remaining -= int(cache.cost[q])
 	mask := 0
 	if q == 0 {
 		mask = fill & ((1 << blocks) - 1)

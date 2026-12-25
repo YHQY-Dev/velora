@@ -166,6 +166,11 @@ func (d *seekOgg) limitHistory() {
 	max, cost := 64, 8192*d.link.Channels
 	if _, ok := d.link.Reader.(*opus.Decoder); ok {
 		max, cost = 18, 24576
+		// Replaying Opus advances the recursive filters, not just the page
+		// cursor. Only use a larger history when explicitly budgeted.
+		if d.options.policy == SeekFast && d.options.budget > 4*max*cost {
+			max = 256 // limits applies the 4x Fast multiplier and byte cap
+		}
 	}
 	if _, ok := d.link.Reader.(*opus.Multi); ok {
 		max, cost = 4, 8*24576

@@ -52,6 +52,30 @@ func TestTwoPulseRanks(t *testing.T) {
 	}
 }
 
+func TestPulseCosts(t *testing.T) {
+	for i, off := range cacheIndex50 {
+		if off < 0 {
+			continue
+		}
+		row := cacheBits50[off:]
+		for bits := -1; bits <= 258; bits++ {
+			for left := -1; left <= 258; left++ {
+				want, prev := 0, 0
+				for q := 1; q <= row[0]; q++ {
+					cost := row[q] + 1
+					if cost > left || prev+cost >= 2*bits {
+						break
+					}
+					want, prev = q, cost
+				}
+				if got := pulseRows[i].selectQ(bits, left); got != want || int(pulseRows[i].cost[got]) != prev {
+					t.Fatal(i, bits, left, got, want)
+				}
+			}
+		}
+	}
+}
+
 func TestShellSizes(t *testing.T) {
 	for n := 1; n < len(counts); n++ {
 		row := shells[n]
